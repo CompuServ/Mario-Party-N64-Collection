@@ -217,6 +217,12 @@ namespace {
     using collection_platform::start_exe;
 }
 
+// recomp_collection_log(code, value): a line on stderr from the patches, for following a change by hand.
+extern "C" void recomp_collection_log(uint8_t* rdram, recomp_context* ctx) {
+    fprintf(stderr, "collection: step %d (%d)\n", (int)(int32_t)ctx->r4, (int)(int32_t)ctx->r5);
+    fflush(stderr);
+}
+
 extern "C" void recomp_collection_active(uint8_t* rdram, recomp_context* ctx) {
     check();
     ctx->r2 = active ? 1 : 0;

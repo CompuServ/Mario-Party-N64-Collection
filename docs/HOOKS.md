@@ -84,6 +84,8 @@ text = "ctx->r5 = 0;"
 | func_8010C268_263368_ChanceTime | 0x8010C330 | Chance Time stage from the turns |
 | func_8010881C (0x5F, 0x60) | start | turn tier tables from the turns |
 | func_80109478_374B78_MinigameParkSetup | 0x801094EC | dial numbers painted 15/20/30 |
+| func_80102AD8_36DC78_BootLogos | start | collection: no logos, black held, done flag (u16 0x801011FC) |
+| func_80102800_3D4D20_TitleScreenAndIntro | start | collection: title's first start = its Start (Mario Land) |
 
 ## Mario Party 3
 
@@ -107,6 +109,8 @@ The survey's hooks come first in `us.toml`; the collection's title redirect is c
 | MBSaveInit_0010C9A4 | 0x800F8F74 | new party: message speed Fast (GwSystem+0x14 = 0) |
 | func_800FC5D8_name_81 | 0x800FC71C | Duel new party: message speed Fast |
 | func_80115EE0_msetup | 0x801163E4, 0x80115F98 | turn presets 15/20/30; dial plates painted |
+| func_80105C80_ovl_boot | start | collection: no logos, wipe opened on black, held, done flag (u16 0x800D530C) |
+| func_801059A0_opening | start | collection: opening's first start = a process doing the title's Start |
 
 ## Natives (end of patches/syms.ld)
 
@@ -114,4 +118,4 @@ The survey's hooks come first in `us.toml`; the collection's title redirect is c
 |---|---|---|
 | MP1 | 0x8F00003C–0x8F000050 | recomp_collection_launch, recomp_collection_take_return, recomp_collection_return_applied, recomp_collection_cache_size, recomp_collection_cache_read, recomp_collection_mp2_records |
 | MP2 | 0x8F000040, 0x8F000044 | recomp_collection_active, recomp_collection_return |
-| MP3 | 0x8F00002C, 0x8F000030 | recomp_collection_active, recomp_collection_return |
+| MP3 | 0x8F000030–0x8F00003C | recomp_collection_active, recomp_collection_return, recomp_collection_mode, recomp_collection_log |
