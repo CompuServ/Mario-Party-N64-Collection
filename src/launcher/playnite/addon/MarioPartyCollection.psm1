@@ -1,8 +1,12 @@
-# Mario Party N64 Collection: a Playnite script add-on (Playnite 9 and 10). Its one menu item, Extensions >
-# "Add or update Mario Party N64 Collection", asks for "Mario Party Collection.exe" and fills the library entry from the
-# collection's own manifest beside it (Playnite\game.json: name, genre, release date, features, description, cover,
-# background, icon). Run again after updating the collection: the same entry (found by its exe) is updated, play time
-# kept. Playnite has no metadata file of its own that it reads beside a game, hence the add-on.
+# Mario Party N64 Collection: a Playnite script add-on (Playnite 10; installed by dragging "Mario Party N64
+# Collection.pext" onto Playnite, or by copying this folder into Playnite's Extensions folder). Playnite reads no
+# metadata file of its own beside a game, so this reads the collection's manifest beside its exe (Playnite\game.json:
+# name, genre, release date, features, description, cover, background, icon):
+# - as Playnite starts, every library entry that runs "Mario Party Collection.exe" (added by hand, by a scan, or by this
+#   add-on) gets the manifest's details when it lacks them or they are from another build (play time kept);
+# - Extensions > "Add or update Mario Party N64 Collection" asks for the exe and adds it (or updates its entry).
+
+$script:ExeName = "Mario Party Collection.exe"
 
 function GetMainMenuItems()
 {
@@ -12,6 +16,16 @@ function GetMainMenuItems()
     $item.FunctionName = "AddMarioPartyCollection"
     $item.MenuSection = "@"
     return $item
+}
+
+function OnApplicationStarted()
+{
+    param($onApplicationStartedArgs)
+    try {
+        Update-CollectionEntries $false
+    } catch {
+        $__logger.Error("Mario Party N64 Collection: $($_.Exception.Message)")
+    }
 }
 
 # A list of ids from names in one of the database's collections (each found by name, or added).
@@ -37,30 +51,40 @@ function Get-PlatformIds($specs)
     return , $ids
 }
 
-function AddMarioPartyCollection()
+# The collection's exe a library entry runs (its play action's path, {InstallDir} and the like filled in), or $null.
+function Get-CollectionExe($game)
 {
-    param($scriptMainMenuItemActionArgs)
-    $exe = $PlayniteApi.Dialogs.SelectFile("Mario Party Collection|Mario Party Collection.exe")
-    if ([string]::IsNullOrEmpty($exe)) {
-        return
+    if ($null -eq $game.GameActions) {
+        return $null
     }
-    $dir = Split-Path $exe
-    $manifest = Join-Path $dir "Playnite\game.json"
+    foreach ($action in $game.GameActions) {
+        if ([string]::IsNullOrEmpty($action.Path)) {
+            continue
+        }
+        $path = $PlayniteApi.ExpandGameVariables($game, $action.Path)
+        if (-not [System.IO.Path]::IsPathRooted($path) -and $game.InstallDirectory) {
+            $path = Join-Path $game.InstallDirectory $path
+        }
+        if ([System.IO.Path]::GetFileName($path) -eq $script:ExeName -and (Test-Path $path)) {
+            return [System.IO.Path]::GetFullPath($path)
+        }
+    }
+    return $null
+}
+
+function Read-Manifest([string]$exe)
+{
+    $manifest = Join-Path (Split-Path $exe) "Playnite\game.json"
     if (-not (Test-Path $manifest)) {
-        $PlayniteApi.Dialogs.ShowErrorMessage("No Playnite\game.json beside the exe: pick the collection's own Mario Party Collection.exe.", "Mario Party N64 Collection")
-        return
+        return $null
     }
-    $meta = Get-Content $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+    return Get-Content $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+}
 
-    # The entry already made from this exe, or a new one.
-    $game = $PlayniteApi.Database.Games | Where-Object {
-        $_.GameActions | Where-Object { $_.Path -and ([System.IO.Path]::GetFullPath($_.Path) -eq [System.IO.Path]::GetFullPath($exe)) }
-    } | Select-Object -First 1
-    $isNew = $null -eq $game
-    if ($isNew) {
-        $game = New-Object Playnite.SDK.Models.Game $meta.name
-    }
-
+# The manifest's details on a library entry (new or existing), which runs exe.
+function Set-CollectionDetails($game, [string]$exe, $meta, [bool]$isNew)
+{
+    $dir = Split-Path $exe
     $game.Name = $meta.name
     $game.SortingName = $meta.sortingName
     $game.Version = $meta.version
@@ -86,8 +110,7 @@ function AddMarioPartyCollection()
     $links.Add((New-Object Playnite.SDK.Models.Link "GitHub", $meta.link))
     $game.Links = $links
 
-    # Pictures copied into Playnite's own files (they stay if the collection's folder moves); an update's old copies
-    # removed first.
+    # Pictures copied into Playnite's own files (they stay if the collection's folder moves); old copies removed.
     foreach ($old in @($game.CoverImage, $game.BackgroundImage, $game.Icon)) {
         if (-not $isNew -and -not [string]::IsNullOrEmpty($old) -and -not [System.IO.Path]::IsPathRooted($old)) {
             $PlayniteApi.Database.RemoveFile($old)
@@ -102,9 +125,52 @@ function AddMarioPartyCollection()
 
     if ($isNew) {
         $PlayniteApi.Database.Games.Add($game)
-        $PlayniteApi.Dialogs.ShowMessage("Mario Party N64 Collection was added to your library.", "Mario Party N64 Collection")
     } else {
         $PlayniteApi.Database.Games.Update($game)
-        $PlayniteApi.Dialogs.ShowMessage("Mario Party N64 Collection's details were updated (build $($meta.version)).", "Mario Party N64 Collection")
+    }
+}
+
+# Every entry that runs the collection's exe: filled from its manifest when its build differs (or always, when forced).
+function Update-CollectionEntries([bool]$force)
+{
+    $updated = 0
+    foreach ($game in @($PlayniteApi.Database.Games)) {
+        $exe = Get-CollectionExe $game
+        if ($null -eq $exe) {
+            continue
+        }
+        $meta = Read-Manifest $exe
+        if ($null -eq $meta -or (-not $force -and $game.Version -eq $meta.version)) {
+            continue
+        }
+        Set-CollectionDetails $game $exe $meta $false
+        $updated++
+    }
+    return $updated
+}
+
+function AddMarioPartyCollection()
+{
+    param($scriptMainMenuItemActionArgs)
+    $exe = $PlayniteApi.Dialogs.SelectFile("Mario Party Collection|$script:ExeName")
+    if ([string]::IsNullOrEmpty($exe)) {
+        return
+    }
+    $exe = [System.IO.Path]::GetFullPath($exe)
+    $meta = Read-Manifest $exe
+    if ($null -eq $meta) {
+        $PlayniteApi.Dialogs.ShowErrorMessage("No Playnite\game.json beside the exe: pick the collection's own $script:ExeName.", "Mario Party N64 Collection")
+        return
+    }
+    $existing = @($PlayniteApi.Database.Games | Where-Object { (Get-CollectionExe $_) -eq $exe })
+    if ($existing.Count -gt 0) {
+        foreach ($game in $existing) {
+            Set-CollectionDetails $game $exe $meta $false
+        }
+        $PlayniteApi.Dialogs.ShowMessage("Mario Party N64 Collection's details were updated ($($meta.version)).", "Mario Party N64 Collection")
+    } else {
+        $game = New-Object Playnite.SDK.Models.Game $meta.name
+        Set-CollectionDetails $game $exe $meta $true
+        $PlayniteApi.Dialogs.ShowMessage("Mario Party N64 Collection was added to your library.", "Mario Party N64 Collection")
     }
 }

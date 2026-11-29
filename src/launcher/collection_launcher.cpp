@@ -236,38 +236,70 @@ namespace {
         return std::filesystem::path(std::wstring(buffer, length)).parent_path();
     }
 
-    // Started for a couch or handheld: under SteamOS, Wine or Proton, or by a game launcher (Steam's environment, or a
-    // known launcher among this process's parents), where the game should simply open fullscreen with no menu to use.
-    bool started_from_game_launcher() {
-        if (collection_platform::runs_under_wine()) {
-            return true;
-        }
-        for (const wchar_t* name : { L"SteamGameId", L"SteamAppId", L"SteamClientLaunch", L"SteamOverlayGameId" }) {
-            if (_wgetenv(name) != nullptr) {
+    // A game launcher's program: by name, or anything from the Xbox app's package (its helper XboxPcAppFT.exe starts
+    // the games added to it).
+    bool is_game_launcher(const std::wstring& name, const std::wstring& path) {
+        static const wchar_t* launchers[] = {
+            L"steam.exe", L"xboxpcapp.exe", L"xboxpcappft.exe", L"xboxapp.exe", L"gamelaunchhelper.exe",
+            L"epicgameslauncher.exe", L"galaxyclient.exe", L"eadesktop.exe", L"upc.exe", L"ubisoftconnect.exe",
+            L"battle.net.exe", L"amazon games.exe", L"itch.exe", L"heroic.exe", L"playnite.desktopapp.exe",
+            L"playnite.fullscreenapp.exe", L"launchbox.exe", L"bigbox.exe", L"armourycratese.exe", L"armourycrate.exe",
+            L"legionspace.exe", L"pegasus-fe.exe", L"es-de.exe", L"emulationstation.exe", L"retrobat.exe",
+        };
+        for (const wchar_t* launcher : launchers) {
+            if (_wcsicmp(name.c_str(), launcher) == 0) {
                 return true;
             }
         }
-        static const wchar_t* launchers[] = {
-            L"steam.exe", L"xboxpcapp.exe", L"xboxapp.exe", L"epicgameslauncher.exe", L"galaxyclient.exe",
-            L"eadesktop.exe", L"upc.exe", L"ubisoftconnect.exe", L"battle.net.exe", L"amazon games.exe", L"itch.exe",
-            L"heroic.exe", L"playnite.desktopapp.exe", L"playnite.fullscreenapp.exe", L"launchbox.exe", L"bigbox.exe",
-            L"armourycratese.exe", L"armourycrate.exe", L"legionspace.exe", L"pegasus-fe.exe", L"es-de.exe",
-            L"emulationstation.exe", L"retrobat.exe",
-        };
-        HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (snapshot == INVALID_HANDLE_VALUE) {
-            return false;
+        std::wstring lower = path;
+        for (wchar_t& c : lower) {
+            c = towlower(c);
+        }
+        return lower.find(L"\\windowsapps\\microsoft.gamingapp_") != std::wstring::npos;
+    }
+
+    std::wstring process_path(DWORD pid) {
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (process == nullptr) {
+            return L"";
+        }
+        wchar_t buffer[MAX_PATH * 2];
+        DWORD size = (DWORD)(sizeof(buffer) / sizeof(buffer[0]));
+        std::wstring path = QueryFullProcessImageNameW(process, 0, buffer, &size) ? std::wstring(buffer, size) : L"";
+        CloseHandle(process);
+        return path;
+    }
+
+    // Started for a couch or handheld: under SteamOS, Wine or Proton, or by a game launcher (Steam's environment, a
+    // launcher among this process's parents up to the desktop, or a launcher's window in front as it started), where
+    // the game should simply open fullscreen with no menu to use. What was found goes to launcher.log in the
+    // collection's folder (Data\ when portable), for a launcher that still isn't recognised.
+    bool started_from_game_launcher() {
+        std::wstring log;
+        bool found = false;
+        if (collection_platform::runs_under_wine()) {
+            log += L"Wine/Proton/SteamOS: yes\n";
+            found = true;
+        }
+        for (const wchar_t* name : { L"SteamGameId", L"SteamAppId", L"SteamClientLaunch", L"SteamOverlayGameId" }) {
+            if (_wgetenv(name) != nullptr) {
+                log += std::wstring(L"environment: ") + name + L"\n";
+                found = true;
+            }
         }
         // Each process's parent and name.
         std::vector<PROCESSENTRY32W> processes;
-        PROCESSENTRY32W entry{};
-        entry.dwSize = sizeof(entry);
-        if (Process32FirstW(snapshot, &entry)) {
-            do {
-                processes.push_back(entry);
-            } while (Process32NextW(snapshot, &entry));
+        HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snapshot != INVALID_HANDLE_VALUE) {
+            PROCESSENTRY32W entry{};
+            entry.dwSize = sizeof(entry);
+            if (Process32FirstW(snapshot, &entry)) {
+                do {
+                    processes.push_back(entry);
+                } while (Process32NextW(snapshot, &entry));
+            }
+            CloseHandle(snapshot);
         }
-        CloseHandle(snapshot);
         DWORD pid = GetCurrentProcessId();
         for (int depth = 0; depth < 6; depth++) {
             const PROCESSENTRY32W* self = nullptr;
@@ -278,24 +310,56 @@ namespace {
                 }
             }
             if (self == nullptr || self->th32ParentProcessID == 0) {
-                return false;
+                break;
             }
             pid = self->th32ParentProcessID;
+            const PROCESSENTRY32W* parent = nullptr;
             for (const PROCESSENTRY32W& p : processes) {
-                if (p.th32ProcessID != pid) {
-                    continue;
-                }
-                if (_wcsicmp(p.szExeFile, L"explorer.exe") == 0) {
-                    return false; // started from the desktop
-                }
-                for (const wchar_t* launcher : launchers) {
-                    if (_wcsicmp(p.szExeFile, launcher) == 0) {
-                        return true;
-                    }
+                if (p.th32ProcessID == pid) {
+                    parent = &p;
+                    break;
                 }
             }
+            if (parent == nullptr) {
+                log += L"parent: (gone)\n";
+                break;
+            }
+            std::wstring path = process_path(pid);
+            log += std::wstring(L"parent: ") + parent->szExeFile + L"  " + path + L"\n";
+            if (is_game_launcher(parent->szExeFile, path)) {
+                found = true;
+                break;
+            }
+            if (_wcsicmp(parent->szExeFile, L"explorer.exe") == 0) {
+                break; // the desktop (or a launcher that starts games through it: the window in front says which)
+            }
         }
-        return false;
+        // The window in front as this started: the launcher's own, when it started us through the desktop's shell.
+        DWORD front = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &front);
+        if (front != 0) {
+            std::wstring path = process_path(front);
+            std::wstring name = path.substr(path.find_last_of(L'\\') + 1);
+            log += L"in front: " + name + L"  " + path + L"\n";
+            if (is_game_launcher(name, path)) {
+                found = true;
+            }
+        }
+        log += found ? L"fullscreen: yes\n" : L"fullscreen: no (as saved)\n";
+        std::filesystem::path folder = collection_platform::collection_folder();
+        if (!folder.empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(folder, ec);
+            int size = WideCharToMultiByte(CP_UTF8, 0, log.c_str(), (int)log.size(), nullptr, 0, nullptr, nullptr);
+            std::string text(size, '\0');
+            WideCharToMultiByte(CP_UTF8, 0, log.c_str(), (int)log.size(), text.data(), size, nullptr, nullptr);
+            FILE* file = nullptr;
+            if (_wfopen_s(&file, (folder / L"launcher.log").c_str(), L"wb") == 0 && file != nullptr) {
+                fwrite(text.data(), 1, text.size(), file);
+                fclose(file);
+            }
+        }
+        return found;
     }
 
     bool start_mario_party_1() {

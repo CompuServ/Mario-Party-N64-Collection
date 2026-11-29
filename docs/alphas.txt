@@ -4,3 +4,4 @@ alpha-02 build-035 2026-11-28
 alpha-03 build-036 2026-11-28
 alpha-04 build-037 2026-11-28
 alpha-05 build-038 2026-11-28
+alpha-06 build-039 2026-11-28

@@ -108,6 +108,10 @@ if (Test-Path $launcher) {
     $addon = Join-Path $playnite "Mario Party N64 Collection add-on"
     Copy-Item "$PSScriptRoot\..\src\launcher\playnite\addon" $addon -Recurse
     Copy-Item "$PSScriptRoot\..\src\launcher\collection_icon.png" (Join-Path $addon "icon.png")
+    # The same add-on as a .pext (a zip with extension.yaml at its top), which Playnite installs when it is dropped on it.
+    $pextZip = Join-Path $playnite "addon.zip"
+    Compress-Archive -Path (Join-Path $addon "*") -DestinationPath $pextZip -Force
+    Move-Item $pextZip (Join-Path $playnite "Mario Party N64 Collection.pext") -Force
 } else {
     Write-Warning "No launcher at $launcher (tools\build_launcher.cmd): this build has none."
 }

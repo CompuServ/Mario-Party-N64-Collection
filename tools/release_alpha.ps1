@@ -98,9 +98,11 @@ Game launchers: add "Mario Party Collection.exe" as an external game. Started fr
 Xbox app, Epic, GOG Galaxy, Playnite, LaunchBox and similar launchers (or SteamOS, WINE,
 Proton) it opens fullscreen. Pictures: "Mario Party Collection.png" (1024 px icon) and the
 artwork folder (cover, banner, banner_wide, background, logo).
-Playnite: copy "Playnite\Mario Party N64 Collection add-on" into %AppData%\Playnite\Extensions,
-restart Playnite, choose Extensions > "Add or update Mario Party N64 Collection" and pick
-"Mario Party Collection.exe" (genre, release date, players, description and pictures are filled in).
+Playnite: drag "Playnite\Mario Party N64 Collection.pext" onto Playnite and restart it. Any entry
+that runs "Mario Party Collection.exe" then gets its genre, release date, players, description
+and pictures (or use Extensions > "Add or update Mario Party N64 Collection").
+If a launcher still opens it windowed, send launcher.log (%LOCALAPPDATA%\MarioPartyCollection,
+or Data\ in Portable Mode): it lists the programs that started the collection.
 
 This is a test build: back up your saves.
 "@
