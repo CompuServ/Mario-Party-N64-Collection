@@ -97,6 +97,17 @@ if (Test-Path $launcher) {
     Copy-Item $launcher (Join-Path $dest "Mario Party Collection.exe")
     # Its 1024 px icon picture, for game launchers that import a picture (Steam's grid, the Xbox app, Playnite).
     Copy-Item "$PSScriptRoot\..\src\launcher\collection_icon.png" (Join-Path $dest "Mario Party Collection.png")
+    # Library artwork (tools\make_artwork.ps1) and Playnite's: the manifest with this build's number and date, and the
+    # add-on that reads it (src\launcher\playnite).
+    Copy-Item "$PSScriptRoot\..\src\launcher\artwork" (Join-Path $dest "artwork") -Recurse
+    $playnite = Join-Path $dest "Playnite"
+    New-Item -ItemType Directory -Force $playnite | Out-Null
+    $manifest = Get-Content "$PSScriptRoot\..\src\launcher\playnite\game.json" -Raw
+    $manifest = $manifest.Replace("{{BUILD}}", $name).Replace("{{DATE}}", (Get-Date -Format "yyyy-MM-dd"))
+    [System.IO.File]::WriteAllText((Join-Path $playnite "game.json"), $manifest)
+    $addon = Join-Path $playnite "Mario Party N64 Collection add-on"
+    Copy-Item "$PSScriptRoot\..\src\launcher\playnite\addon" $addon -Recurse
+    Copy-Item "$PSScriptRoot\..\src\launcher\collection_icon.png" (Join-Path $addon "icon.png")
 } else {
     Write-Warning "No launcher at $launcher (tools\build_launcher.cmd): this build has none."
 }

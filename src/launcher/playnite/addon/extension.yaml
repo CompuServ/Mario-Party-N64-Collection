@@ -1,0 +1,10 @@
+Id: MarioPartyN64Collection_PlayniteAddOn
+Name: Mario Party N64 Collection
+Author: Mario Party N64 Collection
+Version: 1.0
+Module: MarioPartyCollection.psm1
+Type: Script
+Icon: icon.png
+Links:
+  - Name: GitHub
+    Url: https://github.com/CompuServ/Mario-Party-N64-Collection

@@ -60,6 +60,9 @@ $stage = "$out\Mario Party N64 Collection"
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item "$($source.FullName)\Mario Party Collection.exe" $stage
 Copy-Item "$($source.FullName)\Mario Party Collection.png" $stage -ErrorAction SilentlyContinue
+foreach ($extra in "artwork", "Playnite") {
+    if (Test-Path "$($source.FullName)\$extra") { Copy-Item "$($source.FullName)\$extra" $stage -Recurse }
+}
 foreach ($game in "MP1", "MP2", "MP3") {
     Copy-Item "$($source.FullName)\$game" $stage -Recurse
 }
@@ -91,8 +94,15 @@ Save Data (Settings > Save Data):
 - Portable Mode starts on by itself under Wine or Proton (Steam Deck, Linux). Do not turn off
   Portable Mode if using SteamOS, WINE or you are using gaming handheld PC.
 
-Game launchers: "Mario Party Collection.png" (1024 px) is the icon picture for launchers that
-import an external game (Steam, the Xbox app, Playnite). This is a test build: back up your saves.
+Game launchers: add "Mario Party Collection.exe" as an external game. Started from Steam, the
+Xbox app, Epic, GOG Galaxy, Playnite, LaunchBox and similar launchers (or SteamOS, WINE,
+Proton) it opens fullscreen. Pictures: "Mario Party Collection.png" (1024 px icon) and the
+artwork folder (cover, banner, banner_wide, background, logo).
+Playnite: copy "Playnite\Mario Party N64 Collection add-on" into %AppData%\Playnite\Extensions,
+restart Playnite, choose Extensions > "Add or update Mario Party N64 Collection" and pick
+"Mario Party Collection.exe" (genre, release date, players, description and pictures are filled in).
+
+This is a test build: back up your saves.
 "@
 if ($Notes) {
     $readme += "`r`nIn this alpha: $Notes`r`n"

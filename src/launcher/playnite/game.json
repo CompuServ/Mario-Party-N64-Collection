@@ -1,0 +1,15 @@
+{
+    "name": "Mario Party N64 Collection",
+    "sortingName": "Mario Party N64 Collection",
+    "version": "{{BUILD}}",
+    "releaseDate": "{{DATE}}",
+    "genres": [ "Party Game" ],
+    "features": [ "Local Multiplayer", "Up to 4 Players", "Full Controller Support" ],
+    "platforms": [ "pc_windows" ],
+    "description": "<p>Play a compilation remaster of the original first 3 Mario Party games released on the Nintendo 64 by Nintendo and Hudson Soft, using a supplied lawful backup of Mario Party 1, 2 and 3 (USA).</p><p>Up to 4 players, local multiplayer only.</p><p>This software should not be distributed for commercial purposes. All copyrights belong to their respective owners.</p>",
+    "exe": "Mario Party Collection.exe",
+    "cover": "artwork\\cover.png",
+    "background": "artwork\\background.png",
+    "icon": "Mario Party Collection.png",
+    "link": "https://github.com/CompuServ/Mario-Party-N64-Collection"
+}

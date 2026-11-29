@@ -30,11 +30,13 @@
 #include <tlhelp32.h>
 
 #include "../collection_platform.hpp"
+#include "../collection_window.hpp"
 
 #include <cwchar>
 #include <filesystem>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace {
     constexpr ULONG_PTR handover_message = 0x4D504353; // 'MPCS'
@@ -234,6 +236,68 @@ namespace {
         return std::filesystem::path(std::wstring(buffer, length)).parent_path();
     }
 
+    // Started for a couch or handheld: under SteamOS, Wine or Proton, or by a game launcher (Steam's environment, or a
+    // known launcher among this process's parents), where the game should simply open fullscreen with no menu to use.
+    bool started_from_game_launcher() {
+        if (collection_platform::runs_under_wine()) {
+            return true;
+        }
+        for (const wchar_t* name : { L"SteamGameId", L"SteamAppId", L"SteamClientLaunch", L"SteamOverlayGameId" }) {
+            if (_wgetenv(name) != nullptr) {
+                return true;
+            }
+        }
+        static const wchar_t* launchers[] = {
+            L"steam.exe", L"xboxpcapp.exe", L"xboxapp.exe", L"epicgameslauncher.exe", L"galaxyclient.exe",
+            L"eadesktop.exe", L"upc.exe", L"ubisoftconnect.exe", L"battle.net.exe", L"amazon games.exe", L"itch.exe",
+            L"heroic.exe", L"playnite.desktopapp.exe", L"playnite.fullscreenapp.exe", L"launchbox.exe", L"bigbox.exe",
+            L"armourycratese.exe", L"armourycrate.exe", L"legionspace.exe", L"pegasus-fe.exe", L"es-de.exe",
+            L"emulationstation.exe", L"retrobat.exe",
+        };
+        HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snapshot == INVALID_HANDLE_VALUE) {
+            return false;
+        }
+        // Each process's parent and name.
+        std::vector<PROCESSENTRY32W> processes;
+        PROCESSENTRY32W entry{};
+        entry.dwSize = sizeof(entry);
+        if (Process32FirstW(snapshot, &entry)) {
+            do {
+                processes.push_back(entry);
+            } while (Process32NextW(snapshot, &entry));
+        }
+        CloseHandle(snapshot);
+        DWORD pid = GetCurrentProcessId();
+        for (int depth = 0; depth < 6; depth++) {
+            const PROCESSENTRY32W* self = nullptr;
+            for (const PROCESSENTRY32W& p : processes) {
+                if (p.th32ProcessID == pid) {
+                    self = &p;
+                    break;
+                }
+            }
+            if (self == nullptr || self->th32ParentProcessID == 0) {
+                return false;
+            }
+            pid = self->th32ParentProcessID;
+            for (const PROCESSENTRY32W& p : processes) {
+                if (p.th32ProcessID != pid) {
+                    continue;
+                }
+                if (_wcsicmp(p.szExeFile, L"explorer.exe") == 0) {
+                    return false; // started from the desktop
+                }
+                for (const wchar_t* launcher : launchers) {
+                    if (_wcsicmp(p.szExeFile, launcher) == 0) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     bool start_mario_party_1() {
         // MP1\ beside the launcher (from build-027), or beside it (older builds).
         std::filesystem::path folder = own_folder() / L"MP1";
@@ -252,6 +316,10 @@ namespace {
         // In portable mode, what a game's folder lacks (a ROM, a save) is first copied back from %LOCALAPPDATA%.
         for (int game = 1; game <= 3; game++) {
             collection_platform::prepare_portable(game);
+        }
+        // From a game launcher, SteamOS or Wine: fullscreen (Mario Party 1's saved window mode, which 2 and 3 share).
+        if (started_from_game_launcher()) {
+            collection_window::save_window_mode(true);
         }
         bool boot = std::filesystem::exists(collection_platform::game_folder(1) / L"marioparty.n64.us.1.0.z64", ec) &&
                     std::filesystem::exists(collection_platform::game_folder(2) / L"marioparty2.n64.us.1.0.z64", ec) &&

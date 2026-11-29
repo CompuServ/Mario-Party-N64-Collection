@@ -97,6 +97,10 @@ Do not turn off Portable Mode if using SteamOS, WINE or you are using gaming han
 
 
 
-Adding to Steam, the Xbox app or other launchers:
+Adding to Steam, the Xbox app, Playnite or other launchers:
 
-Add "Mario Party Collection.exe" as an external (non-Steam) game. "Mario Party Collection.png" beside it is a 1024 x 1024 icon picture; the exe's own icon goes up to 256 x 256.
+Add "Mario Party Collection.exe" as an external (non-Steam) game. Started from Steam, the Xbox app, Epic, GOG Galaxy, EA, Ubisoft Connect, Playnite, LaunchBox and similar launchers, or under SteamOS, WINE or Proton, the collection opens fullscreen and goes straight into Mario Party 1 when all three ROMs are loaded.
+
+Artwork (in the artwork folder): cover.png (portrait cover, 2:3), banner.png (wide header, Steam's library hero), banner_wide.png (wide capsule with the title), background.png (16:9 backdrop) and logo.png (transparent logo). "Mario Party Collection.png" is the 1024 x 1024 icon; the exe's own icon goes up to 256 x 256. In Steam, right-click the game > Manage > Set custom artwork.
+
+Playnite: copy the folder "Playnite\Mario Party N64 Collection add-on" into %AppData%\Playnite\Extensions (or the Extensions folder of a portable Playnite) and restart Playnite. Then choose Extensions > "Add or update Mario Party N64 Collection" and pick "Mario Party Collection.exe": the genre (Party Game), release date (the build's), features (Local Multiplayer, Up to 4 Players), description, cover, background and icon come from Playnite\game.json. Run it again after updating to refresh the same entry.
