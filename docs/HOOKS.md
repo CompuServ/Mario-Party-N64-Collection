@@ -63,6 +63,8 @@ text = "ctx->r5 = 0;"
 | func_80056B78 | 0x80056CBC | turns at a new party: 15/20/30 or the picked count |
 | func_800FF328_AdventureModeSetup | 0x800FF3A8, 0x800FFA70, 0x800FFC34, 0x800FF830, 0x800FFF70, 0x800FF610, 0x800FF6A8, 0x800FF74C, 0x80100148 | turn clock: targets 45/135/225, stick to four quarters, choice 1-4, B at ?, the custom picker, Yes on ?, Toad's lines |
 | func_8010042C_AdventureModeSetup / func_80100198 | 0x801004A0 / start | clock numbers and stars laid out and painted; second models follow |
+| func_800F6610_GameModeOverworld | start | village at 4:3 (collection_village_4x3) |
+| func_800F72E0_AdventureModeSetup | 0x800F7854 | Stadium setup: 0x26D skipped, straight to 0x26E |
 
 ## Mario Party 2
 
@@ -86,6 +88,8 @@ text = "ctx->r5 = 0;"
 | func_80109478_374B78_MinigameParkSetup | 0x801094EC | dial numbers painted 15/20/30 |
 | func_80102AD8_36DC78_BootLogos | start | collection: no logos, black held, done flag (u16 0x801011FC) |
 | func_80102800_3D4D20_TitleScreenAndIntro | start | collection: title's first start = its Start (Mario Land) |
+| func_801033E0_36EAE0_MinigameParkSetup | 0x80103468 | Stadium state 6: Trial set and state 0, or the leave question after B |
+| func_80110350_37BA50_MinigameParkSetup / func_801103A4_37BAA4 | start | Stadium welcome 0x687 skipped (message and its wait) |
 
 ## Mario Party 3
 
@@ -117,5 +121,5 @@ The survey's hooks come first in `us.toml`; the collection's title redirect is c
 | Game | Addresses | Natives |
 |---|---|---|
 | MP1 | 0x8F00003C–0x8F000050 | recomp_collection_launch, recomp_collection_take_return, recomp_collection_return_applied, recomp_collection_cache_size, recomp_collection_cache_read, recomp_collection_mp2_records |
-| MP2 | 0x8F000040, 0x8F000044 | recomp_collection_active, recomp_collection_return |
+| MP2 | 0x8F000040–0x8F00004C | recomp_collection_active, recomp_collection_return, recomp_collection_mode, recomp_collection_log |
 | MP3 | 0x8F000030–0x8F00003C | recomp_collection_active, recomp_collection_return, recomp_collection_mode, recomp_collection_log |

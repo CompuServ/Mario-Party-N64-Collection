@@ -229,7 +229,8 @@ extern "C" void recomp_collection_active(uint8_t* rdram, recomp_context* ctx) {
 }
 
 // recomp_collection_mode(): what Mario Party 1 started this game for: 0 a party (mode=party), 1 its one-player mode
-// (mode=coaster: Mario Party 2's Mini-Game Coaster; mode=story: Mario Party 3's Story Mode); -1 when not started by the
+// (mode=coaster: Mario Party 2's Mini-Game Coaster; mode=story: Mario Party 3's Story Mode), 2 Mario Party 2's Mini-Game
+// Stadium (mode=stadium); -1 when not started by the
 // collection.
 extern "C" void recomp_collection_mode(uint8_t* rdram, recomp_context* ctx) {
     check();
@@ -238,7 +239,7 @@ extern "C" void recomp_collection_mode(uint8_t* rdram, recomp_context* ctx) {
         return;
     }
     const std::string& mode = handoff["mode"];
-    ctx->r2 = (mode == "coaster" || mode == "story") ? 1 : 0;
+    ctx->r2 = mode == "stadium" ? 2 : ((mode == "coaster" || mode == "story") ? 1 : 0);
 }
 
 // Back to Mario Party 1 (kind as recomp_collection_return's): the handoff written, Mario Party 1 started; false if it
