@@ -1,3 +1,4 @@
 # Alpha releases for testers: alpha-NN build-NNN date (tools\release_alpha.ps1). Zips stay local; the user publishes.
 alpha-01 build-034 2026-11-28
 alpha-02 build-035 2026-11-28
+alpha-03 build-036 2026-11-28

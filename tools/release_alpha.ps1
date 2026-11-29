@@ -68,12 +68,17 @@ Mario Party N64 Collection - $alpha (build-$('{0:D3}' -f $buildNumber)), Windows
 You need your own Mario Party 1, 2 and 3 (USA) ROMs (.z64). None are included.
 
 1. Unzip anywhere and run "Mario Party Collection.exe".
-2. On the first screen choose "Load MP1 ROM" and pick your Mario Party (USA) ROM,
-   then "Load MP2 & MP3" and pick both of the others (one or both at once; .z64, .v64 or .n64).
-3. Choose Start Game. Mario Party 2 and 3 open from Mario Party 1's Warp Pipe or raft.
+2. On the first screen choose "Load Game ROMs" and pick your ROMs (.z64, .v64 or .n64):
+   one, two or all three at once, in any order. The line under Start Game shows which are
+   ready ("MP1 Ready | MP2 Not Ready | MP3 Ready"). Mario Party 1 is needed to start;
+   Mario Party 2 and 3 are optional until you pick them from Mario Party 1's Warp Pipe or raft.
+3. Choose Start Game.
 
 Saves and settings live in %LOCALAPPDATA%\MarioPartyRecompiled, MarioParty2Recompiled,
-MarioParty3Recompiled and MarioPartyCollection. This is a test build: back them up.
+MarioParty3Recompiled and MarioPartyCollection. Settings > Collection shows each game's
+ROM and save folder and turns Portable Mode on: everything is then kept beside the programs
+(MP1, MP2, MP3 and Data folders) so the whole folder can be moved. Portable Mode starts on
+by itself under Wine or Proton (Steam Deck, Linux). This is a test build: back up your saves.
 "@
 if ($Notes) {
     $readme += "`r`nIn this alpha: $Notes`r`n"
@@ -82,7 +87,9 @@ $readme | Set-Content "$stage\README.txt" -Encoding ascii
 
 # Nothing ROM-derived beyond the programs.
 $bad = Get-ChildItem $stage -Recurse -File | Where-Object {
-    $_.Extension -match '^\.(z64|v64|n64|eep|sra|fla)$' -or $_.FullName -match '\\(saves|cache)\\'
+    $_.Extension -match '^\.(z64|v64|n64|eep|sra|fla)$' -or $_.FullName -match '\\(saves|cache|Data)\\' -or
+    $_.Name -in 'portable.txt', 'collection-settings.ini' -or
+    $_.FullName -match '\\MP[123]\\(general|graphics|sound|controls|mods)\.json$'
 }
 if ($bad) {
     Remove-Item $out -Recurse -Force

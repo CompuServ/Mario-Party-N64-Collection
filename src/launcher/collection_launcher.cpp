@@ -15,7 +15,8 @@
 //   which the next one reads). The backdrop stays over the new window while it starts drawing (1.5 s), then hides,
 //   and the new window is brought to the front with the focus. 30 s without a new window: the backdrop hides.
 // - Mario Party 1 starts with --boot (straight into the game) when RecompFrontend has stored its ROM
-//   (%LOCALAPPDATA%\MarioPartyRecompiled\marioparty.n64.us.1.0.z64), else without, for its launcher screen.
+//   and Mario Party 2's and 3's (each game's folder: %LOCALAPPDATA%, or MP1\ MP2\ MP3\ in portable mode), else
+//   without, for its first screen, where the missing ones are loaded.
 // - It quits once no Mario Party recomp has been running for 5 s (the player closed the game), and a second copy just
 //   quits. Windows only.
 
@@ -27,6 +28,8 @@
 #endif
 #include <windows.h>
 #include <tlhelp32.h>
+
+#include "../collection_platform.hpp"
 
 #include <cwchar>
 #include <filesystem>
@@ -244,11 +247,11 @@ namespace {
                         L"Mario Party N64 Collection", MB_ICONERROR);
             return false;
         }
-        bool boot = false;
-        if (const wchar_t* local = _wgetenv(L"LOCALAPPDATA")) {
-            boot = std::filesystem::exists(std::filesystem::path(local) / L"MarioPartyRecompiled" /
-                                               L"marioparty.n64.us.1.0.z64", ec);
-        }
+        // Its stored ROM where it keeps its data (portable or %LOCALAPPDATA%: collection_platform's game_folder).
+        // Straight into the game only when all three games' ROMs are stored; else its first screen, where they are loaded.
+        bool boot = std::filesystem::exists(collection_platform::game_folder(1) / L"marioparty.n64.us.1.0.z64", ec) &&
+                    std::filesystem::exists(collection_platform::game_folder(2) / L"marioparty2.n64.us.1.0.z64", ec) &&
+                    std::filesystem::exists(collection_platform::game_folder(3) / L"marioparty3.n64.us.1.0.z64", ec);
         std::wstring command = L"\"" + exe.wstring() + L"\"" + (boot ? L" --boot" : L"");
         STARTUPINFOW startup{};
         startup.cb = sizeof(startup);

@@ -198,6 +198,16 @@ extern "C" void recomp_collection_return_applied(uint8_t* rdram, recomp_context*
 // ---- The graphics cache (collection_cache.hpp) ----------------------------------------------------------------------
 // Made or refreshed as Mario Party 1 starts, before its game does.
 namespace {
+    // Portable mode (collection_platform.hpp) settled before RecompFrontend picks this game's folder, and before the cache;
+    // Mario Party 2's and 3's folders too, so their ROMs' status on the first screen is right.
+    struct PortableAtStart {
+        PortableAtStart() {
+            for (int game = 1; game <= 3; game++) {
+                collection_platform::prepare_portable(game);
+            }
+        }
+    } portable_at_start;
+
     struct CacheAtStart {
         CacheAtStart() { collection_cache::build(); }
     } cache_at_start;
@@ -239,7 +249,7 @@ extern "C" void recomp_collection_cache_read(uint8_t* rdram, recomp_context* ctx
 extern "C" void recomp_collection_mp2_records(uint8_t* rdram, recomp_context* ctx) {
     gpr out = ctx->r4;
     ctx->r2 = 0;
-    fs::path path = collection_platform::data_root() / "MarioParty2Recompiled" / "saves" / "marioparty2.n64.us.1.0.bin";
+    fs::path path = collection_platform::game_folder(2) / "saves" / "marioparty2.n64.us.1.0.bin";
     std::ifstream file(path, std::ios::binary);
     std::vector<uint8_t> save((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     if (save.size() < 0x200 || memcmp(save.data(), "HUDSON", 6) != 0 || save[8] != 5) {
@@ -289,7 +299,7 @@ namespace {
     }
 
     fs::path stored_path(const OtherGame& g) {
-        return collection_platform::data_root() / g.program / (std::string(g.game_id) + ".z64");
+        return collection_platform::game_folder(g.program[10] == '2' ? 2 : 3) / (std::string(g.game_id) + ".z64");
     }
 
     std::vector<uint8_t> read_all(const fs::path& path) {

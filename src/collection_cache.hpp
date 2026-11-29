@@ -68,7 +68,9 @@ namespace collection_cache {
         for (char& c : id) {
             c = (char)tolower((unsigned char)c);
         }
-        return local_app_data() / name / (id + ".n64.us.1.0.z64");
+        // The game's folder (portable or %LOCALAPPDATA%: collection_platform's game_folder).
+        int game = name.find("MarioParty2") == 0 ? 2 : (name.find("MarioParty3") == 0 ? 3 : 1);
+        return collection_platform::game_folder(game) / (id + ".n64.us.1.0.z64");
     }
 
     inline fs::path file_path(const char* game, uint32_t id) {

@@ -25,6 +25,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include "collection_platform.hpp"
 
 namespace collection_window {
     constexpr ULONG_PTR handover_message = 0x4D504353; // 'MPCS'
@@ -58,11 +59,11 @@ namespace collection_window {
 
     // "wm_option" in Mario Party 1's graphics.json set to the mode the player has now.
     inline void save_window_mode(bool fullscreen) {
-        const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
-        if (local == nullptr) {
+        std::filesystem::path folder = collection_platform::game_folder(1);
+        if (folder.empty()) {
             return;
         }
-        std::filesystem::path path = std::filesystem::path(local) / L"MarioPartyRecompiled" / L"graphics.json";
+        std::filesystem::path path = folder / L"graphics.json";
         std::string text;
         {
             std::ifstream file(path, std::ios::binary);

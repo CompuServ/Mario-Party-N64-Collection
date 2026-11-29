@@ -39,11 +39,25 @@
 
 #include "collection_platform.hpp"
 #include "collection_window.hpp"
+#include "collection_game.hpp"
+#include "recompui/recompui.h"
 
 namespace fs = std::filesystem;
 
 namespace {
     using Fields = std::map<std::string, std::string>;
+
+    std::string this_game();
+    // Portable mode (collection_platform.hpp) settled before RecompFrontend picks this game's folder, and before the
+    // shared settings below.
+    struct PortableAtStart {
+        PortableAtStart() {
+            std::string game = this_game();
+            if (!game.empty()) {
+                collection_platform::prepare_portable(game == "mp2" ? 2 : 3);
+            }
+        }
+    } portable_at_start;
 
     fs::path handoff_path() {
         fs::path folder = collection_platform::collection_folder();
@@ -126,18 +140,14 @@ namespace {
     }
 
     // This game's settings folder (RecompFrontend's app folder: the exe's name) and Mario Party 1's.
+    // (portable or %LOCALAPPDATA%: collection_platform's game_folder).
     fs::path own_settings_folder() {
-        fs::path exe = collection_platform::own_exe();
-        fs::path local = local_app_data();
-        if (!exe.empty() && !local.empty()) {
-            return local / exe.stem();
-        }
-        return {};
+        std::string game = this_game();
+        return game.empty() ? fs::path() : collection_platform::game_folder(game == "mp2" ? 2 : 3);
     }
 
     fs::path master_settings_folder() {
-        fs::path local = local_app_data();
-        return local.empty() ? fs::path() : local / "MarioPartyRecompiled";
+        return collection_platform::game_folder(1);
     }
 
     std::mutex settings_mutex;
@@ -225,21 +235,19 @@ extern "C" void recomp_collection_mode(uint8_t* rdram, recomp_context* ctx) {
     ctx->r2 = (mode == "coaster" || mode == "story") ? 1 : 0;
 }
 
-extern "C" void recomp_collection_return(uint8_t* rdram, recomp_context* ctx) {
-    int32_t kind = (int32_t)ctx->r4;
-    int32_t stars = (int32_t)ctx->r5;
-    int32_t coins = (int32_t)ctx->r6;
-    ctx->r2 = 0;
+// Back to Mario Party 1 (kind as recomp_collection_return's): the handoff written, Mario Party 1 started; false if it
+// couldn't be (not started by the collection, or Mario Party 1 didn't start).
+static bool hand_back(int32_t kind, int32_t stars, int32_t coins, bool boot = true) {
     check();
     if (!active) {
-        return;
+        return false;
     }
     std::string mp1_text = handoff["mp1"];
     fs::path mp1 = fs::path(std::u8string(mp1_text.begin(), mp1_text.end()));
     std::error_code ec;
     if (mp1.empty() || !fs::exists(mp1, ec)) {
         fprintf(stderr, "collection: Mario Party 1 not found at %s\n", mp1_text.c_str());
-        return;
+        return false;
     }
     Fields fields = handoff;
     fields["state"] = kind == 1 ? "returned" : (kind == 2 ? "reset" : "quit");
@@ -247,18 +255,57 @@ extern "C" void recomp_collection_return(uint8_t* rdram, recomp_context* ctx) {
     fields["coins"] = std::to_string(kind == 1 && coins > 0 ? coins : 0);
     if (!write_fields(handoff_path(), fields)) {
         fprintf(stderr, "collection: couldn't write the handoff file\n");
-        return;
+        return false;
     }
     // Mario Party 1 reads the settings as it starts: any change made here goes back first.
     settings_to_master();
     // The window mode kept for Mario Party 1, and the launcher's black backdrop up (collection_window.hpp).
     collection_window::before_handover();
-    if (!start_exe(mp1)) {
+    if (!start_exe(mp1, boot)) {
         fields["state"] = "out";
         write_fields(handoff_path(), fields);
-        return;
+        return false;
     }
     active = false;
+    return true;
+}
+
+extern "C" void recomp_collection_return(uint8_t* rdram, recomp_context* ctx) {
+    int32_t kind = (int32_t)ctx->r4;
+    int32_t stars = (int32_t)ctx->r5;
+    int32_t coins = (int32_t)ctx->r6;
+    ctx->r2 = 0;
+    if (!hand_back(kind, stars, coins)) {
+        return;
+    }
     ctx->r2 = 1;
     ultramodern::quit();
+}
+
+// ---- From this game's launcher screen (collection_game.hpp) ----
+bool collection_game::started_by_collection() {
+    check();
+    return active;
+}
+
+void collection_game::missing_rom_prompt(int game) {
+    std::string name = game == 2 ? "MP2" : "MP3";
+    recompui::open_choice_prompt(
+        "Please load the " + name + " ROM",
+        "Mario Party " + std::to_string(game) + " (USA) isn't loaded yet. Load it on Mario Party 1's first screen with "
+        "Load Game ROMs, then pick it again.",
+        "Return to MP1", "Quit",
+        []() {
+            // To Mario Party 1's first screen (no --boot), where the ROM can be loaded; its Start Game then goes on to
+            // the village (state=quit). The launcher's screen has no game running: this program simply ends.
+            if (hand_back(0, 0, 0, false)) {
+                std::_Exit(0);
+            }
+        },
+        []() {
+            std::error_code ec;
+            fs::remove(handoff_path(), ec);
+            std::_Exit(0);
+        },
+        recompui::ButtonStyle::Primary, recompui::ButtonStyle::Danger, false);
 }
