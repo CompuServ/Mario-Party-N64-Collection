@@ -16,7 +16,9 @@ Mario Party 1, 2 and 3 in one compilation for Windows (first) and Linux, built f
 - `tools\build_recomp.cmd <1|2|3> [full|configure]`: `full` after a `us.toml` change, nothing for `patches/` or `src/` changes. `NINJA_JOBS` defaults to 12 (more ran this PC out of memory).
 - Toolchain: VS 2026 Community (`vcvars64`), LLVM 23 clang-cl and `ld.lld` (`C:\Program Files\LLVM\bin`), MSYS2 `clang64\bin\clang.exe` for `patches/` (official LLVM has no MIPS backend; MSYS2's `ld.lld` can't link them), CMake 3.31, Ninja, Git, MSYS2 `usr\bin\make`.
 - Submodules use `core.autocrlf=false` (rt64's patches fail on CRLF) and `core.longpaths=true`. For WSL scripts: `sed -i 's/\r$//' tools/*.sh tools/docker/Dockerfile.decomp`.
-- Every build that changes code: `tools\package_build.ps1 -Notes "..."` → next `bin\build-NNN`, and a row in `docs\BUILDS.md`. Builds are local testing only, never shared or committed.
+- Every build that changes code: `tools\package_build.ps1 -Notes "..."` → next `bin\build-NNN`, and a row in `docs\BUILDS.md`. Builds are never committed.
+- Releases for testers: `tools\release_alpha.ps1` → `bin\alpha-NN` (01, 02, ...: the player's folder and zip, no ROMs, saves or cache), only when the newest build is newer than the last alpha's (`docs\alphas.txt`). Zips stay local; the user publishes them on GitHub.
+- Updating a recomp from n64hub: merge its new `main` into `collection` (keep both sides; native addresses after upstream's). If N64Recomp-browser's patch step fails ("doesn't apply"), a submodule (plume, rt64, RecompFrontend, N64ModernRuntime) holds edits from an earlier run: `git checkout -- . && git clean -fd` in it, then build `full`.
 - `build\*.exe` runs only from its repo root (needs `assets\`).
 
 ## Testing
