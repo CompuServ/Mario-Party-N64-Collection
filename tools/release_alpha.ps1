@@ -43,6 +43,9 @@ $lastAlpha = ($entries | Measure-Object -Property Alpha -Maximum).Maximum
 $lastBuild = ($entries | Measure-Object -Property Build -Maximum).Maximum
 if ($null -eq $lastAlpha) { $lastAlpha = 0 }
 if ($null -eq $lastBuild) { $lastBuild = 0 }
+# Measure-Object gives a double; the formats below want whole numbers.
+$lastAlpha = [int]$lastAlpha
+$lastBuild = [int]$lastBuild
 if ($buildNumber -le $lastBuild) {
     throw ("build-{0:D3} is not newer than the last alpha's build (build-{1:D3}): nothing to release" -f $buildNumber, $lastBuild)
 }
@@ -65,11 +68,9 @@ Mario Party N64 Collection - $alpha (build-$('{0:D3}' -f $buildNumber)), Windows
 You need your own Mario Party 1, 2 and 3 (USA) ROMs (.z64). None are included.
 
 1. Unzip anywhere and run "Mario Party Collection.exe".
-2. Mario Party 1 asks for its ROM the first time: pick your Mario Party (USA) .z64.
-3. In Mario Party 1, take the Warp Pipe (or the raft) and pick Mario Party 2 or 3:
-   each asks for its own ROM the first time it starts.
-4. After Mario Party 2's ROM is in, restart the collection once: some Mario Party 2
-   pictures (practice-mode pills, the ready-up buttons) are taken from it at Mario Party 1's start.
+2. On the first screen choose "Load MP1 ROM" and pick your Mario Party (USA) ROM,
+   then "Load MP2 & MP3" and pick both of the others (one or both at once; .z64, .v64 or .n64).
+3. Choose Start Game. Mario Party 2 and 3 open from Mario Party 1's Warp Pipe or raft.
 
 Saves and settings live in %LOCALAPPDATA%\MarioPartyRecompiled, MarioParty2Recompiled,
 MarioParty3Recompiled and MarioPartyCollection. This is a test build: back them up.

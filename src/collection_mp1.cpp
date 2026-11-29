@@ -21,6 +21,9 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <string_view>
+#include <vector>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -34,6 +37,7 @@
 #include "collection_platform.hpp"
 #include "collection_window.hpp"
 #include "collection_cache.hpp"
+#include "collection_roms.hpp"
 
 namespace fs = std::filesystem;
 
@@ -262,3 +266,118 @@ extern "C" void recomp_collection_mp2_records(uint8_t* rdram, recomp_context* ct
     ctx->r2 = 7;
 }
 
+
+// ---- Mario Party 2's and 3's ROMs from Mario Party 1's launcher (collection_roms.hpp) -------------------------------
+// XXH3 as librecomp hashes ROMs (its thirdparty xxHash, inlined here).
+#define XXH_INLINE_ALL
+#include "../recomp/mp1/lib/N64ModernRuntime/thirdparty/xxHash/xxhash.h"
+
+namespace {
+    struct OtherGame {
+        const char* program;      // its data folder's name
+        const char* game_id;      // its stored ROM's name, without ".z64"
+        const char* internal_name;
+        uint64_t rom_hash;
+    };
+
+    const OtherGame* other_game(int game) {
+        static const OtherGame games[2] = {
+            { "MarioParty2Recompiled", "marioparty2.n64.us.1.0", "MarioParty2", 0xd2dbfb3b4d7a5e81ULL },
+            { "MarioParty3Recompiled", "marioparty3.n64.us.1.0", "MarioParty3", 0x39f865d6ec68e629ULL },
+        };
+        return (game == 2 || game == 3) ? &games[game - 2] : nullptr;
+    }
+
+    fs::path stored_path(const OtherGame& g) {
+        return collection_platform::data_root() / g.program / (std::string(g.game_id) + ".z64");
+    }
+
+    std::vector<uint8_t> read_all(const fs::path& path) {
+        std::ifstream file(path, std::ios::binary);
+        return std::vector<uint8_t>((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    }
+}
+
+bool collection_roms::stored(int game) {
+    const OtherGame* g = other_game(game);
+    if (g == nullptr) {
+        return false;
+    }
+    std::vector<uint8_t> rom = read_all(stored_path(*g));
+    return !rom.empty() && XXH3_64bits(rom.data(), rom.size()) == g->rom_hash;
+}
+
+collection_roms::Result collection_roms::store(int game, const fs::path& path) {
+    const OtherGame* g = other_game(game);
+    if (g == nullptr) {
+        return Result::IncorrectRom;
+    }
+    std::vector<uint8_t> rom = read_all(path);
+    if (rom.size() < 0x40) {
+        return Result::FailedToOpen;
+    }
+    // As librecomp's select_rom: padded to 4 bytes, then the byte order from the first word (0x80371240).
+    rom.resize((rom.size() + 3) & ~size_t(3));
+    size_t swap;
+    if (rom[0] == 0x80 && rom[1] == 0x37 && rom[2] == 0x12 && rom[3] == 0x40) {
+        swap = 0;
+    } else if (rom[0] == 0x40 && rom[1] == 0x12 && rom[2] == 0x37 && rom[3] == 0x80) {
+        swap = 3;
+    } else if (rom[0] == 0x37 && rom[1] == 0x80 && rom[2] == 0x40 && rom[3] == 0x12) {
+        swap = 1;
+    } else {
+        return Result::NotARom;
+    }
+    if (swap != 0) {
+        for (size_t at = 0; at < rom.size(); at += 4) {
+            uint8_t word[4] = { rom[at], rom[at + 1], rom[at + 2], rom[at + 3] };
+            for (size_t i = 0; i < 4; i++) {
+                rom[at + (i ^ swap)] = word[i];
+            }
+        }
+    }
+    if (XXH3_64bits(rom.data(), rom.size()) != g->rom_hash) {
+        std::string_view name(reinterpret_cast<const char*>(rom.data()) + 0x20, strlen(g->internal_name));
+        return name == g->internal_name ? Result::IncorrectVersion : Result::IncorrectRom;
+    }
+    // Written beside it and renamed over it whole, so the game never finds half a ROM.
+    fs::path target = stored_path(*g);
+    std::error_code ec;
+    fs::create_directories(target.parent_path(), ec);
+    fs::path temp = target;
+    temp += ".tmp";
+    {
+        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(rom.data()), (std::streamsize)rom.size());
+        if (!out.good()) {
+            return Result::FailedToWrite;
+        }
+    }
+    fs::rename(temp, target, ec);
+    if (ec) {
+        return Result::FailedToWrite;
+    }
+    // Mario Party 2's pictures in the graphics cache come from its ROM: made now rather than at the next start.
+    if (game == 2) {
+        collection_cache::build();
+    }
+    return Result::Good;
+}
+
+const char* collection_roms::message(Result result, int game) {
+    switch (result) {
+        case Result::FailedToOpen:
+            return "Failed to open ROM file.";
+        case Result::NotARom:
+            return "This is not a valid ROM file.";
+        case Result::IncorrectVersion:
+            return game == 2 ? "This is Mario Party 2, but the wrong version.\nThe collection needs the NTSC-U (USA) N64 version."
+                             : "This is Mario Party 3, but the wrong version.\nThe collection needs the NTSC-U (USA) N64 version.";
+        case Result::IncorrectRom:
+            return game == 2 ? "This ROM is not Mario Party 2." : "This ROM is not Mario Party 3.";
+        case Result::FailedToWrite:
+            return "The ROM couldn't be saved.";
+        default:
+            return "";
+    }
+}
