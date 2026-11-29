@@ -59,26 +59,40 @@ if (Test-Path $out) {
 $stage = "$out\Mario Party N64 Collection"
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item "$($source.FullName)\Mario Party Collection.exe" $stage
+Copy-Item "$($source.FullName)\Mario Party Collection.png" $stage -ErrorAction SilentlyContinue
 foreach ($game in "MP1", "MP2", "MP3") {
     Copy-Item "$($source.FullName)\$game" $stage -Recurse
 }
 $readme = @"
 Mario Party N64 Collection - $alpha (build-$('{0:D3}' -f $buildNumber)), Windows x64
 
-You need your own Mario Party 1, 2 and 3 (USA) ROMs (.z64). None are included.
+You need your own Mario Party 1, 2 and 3 (USA) ROMs (.z64, .v64 or .n64). None are included.
 
 1. Unzip anywhere and run "Mario Party Collection.exe".
-2. On the first screen choose "Load Game ROMs" and pick your ROMs (.z64, .v64 or .n64):
-   one, two or all three at once, in any order. The line under Start Game shows which are
-   ready ("MP1 Ready | MP2 Not Ready | MP3 Ready"). Mario Party 1 is needed to start;
-   Mario Party 2 and 3 are optional until you pick them from Mario Party 1's Warp Pipe or raft.
+2. On the first screen choose "Load Game ROMs" and pick your ROMs: one, two or all three
+   at once, in any order. The line under Start Game shows which are ready
+   ("MP1 Ready | MP2 Not Ready | MP3 Ready").
 3. Choose Start Game.
 
-Saves and settings live in %LOCALAPPDATA%\MarioPartyRecompiled, MarioParty2Recompiled,
-MarioParty3Recompiled and MarioPartyCollection. Settings > Collection shows each game's
-ROM and save folder and turns Portable Mode on: everything is then kept beside the programs
-(MP1, MP2, MP3 and Data folders) so the whole folder can be moved. Portable Mode starts on
-by itself under Wine or Proton (Steam Deck, Linux). This is a test build: back up your saves.
+ROMs:
+- Mario Party 1 (USA) is required: it is the collection's hub. Until it is loaded the first
+  screen says "MP1 Required to Start".
+- Mario Party 2 and 3 are optional. Without them you can still play all of Mario Party 1;
+  picking a missing game from the Warp Pipe or raft shows "Please load the MP2 ROM" (or MP3)
+  with Return to MP1 and Quit. Load it later from the first screen with "Load Game ROMs".
+
+Save Data (Settings > Save Data):
+- Shows Portable Mode and where each game's ROM and saves are kept.
+- Portable Mode off: saves and settings live in %LOCALAPPDATA%\MarioPartyRecompiled,
+  MarioParty2Recompiled, MarioParty3Recompiled and MarioPartyCollection.
+- Portable Mode on: everything is kept beside the programs (MP1, MP2, MP3 and Data
+  folders), so the whole folder can be moved. Anything missing there (a ROM, a save) is
+  copied back from %LOCALAPPDATA% when the collection starts.
+- Portable Mode starts on by itself under Wine or Proton (Steam Deck, Linux). Do not turn off
+  Portable Mode if using SteamOS, WINE or you are using gaming handheld PC.
+
+Game launchers: "Mario Party Collection.png" (1024 px) is the icon picture for launchers that
+import an external game (Steam, the Xbox app, Playnite). This is a test build: back up your saves.
 "@
 if ($Notes) {
     $readme += "`r`nIn this alpha: $Notes`r`n"

@@ -249,6 +249,10 @@ namespace {
         }
         // Its stored ROM where it keeps its data (portable or %LOCALAPPDATA%: collection_platform's game_folder).
         // Straight into the game only when all three games' ROMs are stored; else its first screen, where they are loaded.
+        // In portable mode, what a game's folder lacks (a ROM, a save) is first copied back from %LOCALAPPDATA%.
+        for (int game = 1; game <= 3; game++) {
+            collection_platform::prepare_portable(game);
+        }
         bool boot = std::filesystem::exists(collection_platform::game_folder(1) / L"marioparty.n64.us.1.0.z64", ec) &&
                     std::filesystem::exists(collection_platform::game_folder(2) / L"marioparty2.n64.us.1.0.z64", ec) &&
                     std::filesystem::exists(collection_platform::game_folder(3) / L"marioparty3.n64.us.1.0.z64", ec);

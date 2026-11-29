@@ -95,6 +95,8 @@ if ($collectionCommit) { $info += "collection: $collectionCommit" }
 $launcher = "$PSScriptRoot\..\build\launcher\MarioPartyCollection.exe"
 if (Test-Path $launcher) {
     Copy-Item $launcher (Join-Path $dest "Mario Party Collection.exe")
+    # Its 1024 px icon picture, for game launchers that import a picture (Steam's grid, the Xbox app, Playnite).
+    Copy-Item "$PSScriptRoot\..\src\launcher\collection_icon.png" (Join-Path $dest "Mario Party Collection.png")
 } else {
     Write-Warning "No launcher at $launcher (tools\build_launcher.cmd): this build has none."
 }

@@ -68,14 +68,35 @@ Windows x86-64 Installation Instructions
 
 Mario Party N64 Collection Windows x86-64 Installation Instructions
 
-You need your own Mario Party 1, 2 and 3 (USA) ROMs (.z64). None are included.
+You need your own Mario Party 1, 2 and 3 (USA) ROMs (.z64, .v64 or .n64). None are included.
 
 1. Unzip anywhere and run "Mario Party Collection.exe".
-2. Mario Party 1 asks for its ROM the first time: pick your Mario Party (USA) .z64.
-3. In Mario Party 1, take the Warp Pipe (or the raft) and pick Mario Party 2 or 3:
-   each asks for its own ROM the first time it starts.
-4. After Mario Party 2's ROM is in, restart the collection once: some Mario Party 2
-   pictures (practice-mode pills, the ready-up buttons) are taken from it at Mario Party 1's start.
+2. On the first screen choose "Load Game ROMs" and pick your ROMs: one, two or all three at once, in any order.
+   The line under Start Game shows which are ready ("MP1 Ready | MP2 Not Ready | MP3 Ready").
+3. Choose Start Game.
 
-Saves and settings live in %LOCALAPPDATA%\MarioPartyRecompiled, MarioParty2Recompiled,
-MarioParty3Recompiled and MarioPartyCollection.
+
+
+ROM Requirements:
+
+Mario Party 1 (USA) is required: it is the collection's hub. Until it is loaded the first screen says "MP1 Required to Start".
+
+Mario Party 2 and 3 are optional. Without them you can still play all of Mario Party 1. Picking a missing game from the Warp Pipe or the raft shows "Please load the MP2 ROM" (or MP3) with Return to MP1 and Quit; load it later from the first screen with "Load Game ROMs".
+
+
+
+Save Data (Settings > Save Data):
+
+Shows Portable Mode and where each game's ROM and saves are kept.
+
+Portable Mode off (default on Windows and Linux): saves and settings live in %LOCALAPPDATA%\MarioPartyRecompiled, MarioParty2Recompiled, MarioParty3Recompiled and MarioPartyCollection.
+
+Portable Mode on (default under SteamOS, WINE and Proton): everything is kept beside the programs (the MP1, MP2, MP3 and Data folders), so the whole folder can be moved or backed up as one. Anything missing there (a ROM, a save) is copied back from %LOCALAPPDATA% when the collection starts.
+
+Do not turn off Portable Mode if using SteamOS, WINE or you are using gaming handheld PC.
+
+
+
+Adding to Steam, the Xbox app or other launchers:
+
+Add "Mario Party Collection.exe" as an external (non-Steam) game. "Mario Party Collection.png" beside it is a 1024 x 1024 icon picture; the exe's own icon goes up to 256 x 256.

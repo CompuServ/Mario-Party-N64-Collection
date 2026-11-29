@@ -1,3 +1,3 @@
-// The launcher's icon: Mario Party 1 Recompiled's (recomp/mp1/icons/app.ico, drawn for that project from plain shapes,
-// nothing from the game).
+// The launcher's icon: three dice showing 1, 2 and 3 (Mario Party 1 to 3), drawn from plain shapes by
+// tools\make_icon.ps1 (16 to 256 px); collection_icon.png beside it is the 1024 px picture packaged for game launchers.
 IDI_ICON1 ICON "collection.ico"

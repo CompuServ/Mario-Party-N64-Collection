@@ -1,4 +1,4 @@
-// Mario Party N64 Collection: the Collection tab in Mario Party 1's Settings (recomp/mp1 src/game/config.cpp adds it
+// Mario Party N64 Collection: the Save Data tab in Mario Party 1's Settings (recomp/mp1 src/game/config.cpp adds it
 // with create_tab before finalize). It shows where each game keeps its ROM and its saves (collection_platform's
 // game_folder: %LOCALAPPDATA%, or beside the programs in portable mode) and switches Portable Mode: after the player
 // confirms (RecompFrontend's choice prompt, a controller's A and B), every game's data is copied to the other place
@@ -21,6 +21,9 @@
 namespace collection_settings_tab {
     namespace fs = std::filesystem;
     inline const char* id = "collection";
+    // Under the switch, and in the prompt that turns it off.
+    inline const char* warning =
+        "Do not turn off Portable Mode if using SteamOS, WINE or you are using gaming handheld PC.";
 
     inline std::string game_rom(int game) {
         const char* names[3] = { "marioparty.n64.us.1.0.z64", "marioparty2.n64.us.1.0.z64", "marioparty3.n64.us.1.0.z64" };
@@ -40,7 +43,7 @@ namespace collection_settings_tab {
 
     inline void add() {
         recompui::config::create_tab(
-            "Collection", id,
+            "Save Data", id,
             [](recompui::ContextId context, recompui::Element* parent) {
                 using namespace recompui;
                 Element* body = context.create_element<Element>(parent);
@@ -77,7 +80,7 @@ namespace collection_settings_tab {
                     recompui::open_choice_prompt(
                         on ? "Turn Portable Mode Off?" : "Turn Portable Mode On?",
                         on ? "Your ROMs, saves and settings will be copied back to this user's application data, and "
-                             "the collection will restart."
+                             "the collection will restart. " + std::string(warning)
                            : "Your ROMs, saves and settings will be copied beside the programs, and the collection "
                              "will restart.",
                         "Switch and Restart", "Cancel",
@@ -88,6 +91,8 @@ namespace collection_settings_tab {
                         },
                         []() {});
                 });
+                Label* caution = context.create_element<Label>(body, warning, LabelStyle::Small);
+                caution->set_color(theme::color::Danger);
             });
     }
 }
