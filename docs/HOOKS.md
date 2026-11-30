@@ -90,6 +90,7 @@ text = "ctx->r5 = 0;"
 | func_80102AD8_36DC78_BootLogos | start | collection: no logos, black held, done flag (u16 0x801011FC) |
 | func_80102800_3D4D20_TitleScreenAndIntro | start | collection: title's first start = its Start (Mario Land) |
 | func_80103B54_380804_name_5B | 0x80103D00 | board select: slots 6 (Option Laboratory) and 7 (Mini-Game Land) not choosable |
+| omMain | start | in Mario Land (0x5B): those two icons painted out of the board picture |
 | func_801033E0_36EAE0_MinigameParkSetup | 0x80103468 | Stadium state 6: Trial set and state 0, or the leave question after B |
 | func_80110350_37BA50_MinigameParkSetup / func_801103A4_37BAA4 | start | Stadium welcome 0x687 skipped (message and its wait) |
 
