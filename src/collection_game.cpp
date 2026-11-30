@@ -223,6 +223,23 @@ extern "C" void recomp_collection_log(uint8_t* rdram, recomp_context* ctx) {
     fflush(stderr);
 }
 
+// recomp_collection_log_text(text, value): a string from the game's memory (up to 63 bytes) and a value, on stderr.
+extern "C" void recomp_collection_log_text(uint8_t* rdram, recomp_context* ctx) {
+    gpr address = ctx->r4;
+    char text[64];
+    int i = 0;
+    for (; i < 63; i++) {
+        char c = (char)MEM_B(i, address);
+        if (c == 0) {
+            break;
+        }
+        text[i] = (c >= 0x20 && c < 0x7F) ? c : '.';
+    }
+    text[i] = 0;
+    fprintf(stderr, "collection: \"%s\" %08X\n", text, (unsigned)(uint32_t)ctx->r5);
+    fflush(stderr);
+}
+
 extern "C" void recomp_collection_active(uint8_t* rdram, recomp_context* ctx) {
     check();
     ctx->r2 = active ? 1 : 0;

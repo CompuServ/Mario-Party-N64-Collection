@@ -248,6 +248,39 @@ extern "C" void recomp_collection_cache_read(uint8_t* rdram, recomp_context* ctx
 // the high byte, hundredths in the low; 0 never played, which Mario Party 2 shows as 20.00) and Slot Car Derby 1-3
 // (5-7, frames at 30 a second) to out as (value, ticks a second) pairs, -1 ticks for a distance. Returns the row count
 // (7), or 0 when there is no valid save.
+// recomp_collection_erase_saves(): the Option House's "Erase all my Saved Data." for the whole collection: Mario Party
+// 2's and 3's saves deleted (their saves\ folders' files), in %LOCALAPPDATA% and beside the programs both, so Portable
+// Mode's copy-back finds nothing to restore. Each game starts with no save as on its first run; Mario Party 3, started
+// from the village, makes file 1 "Mario" as it goes in (its patches/collection.c, collection_title_goto). Mario Party 1
+// erases its own.
+extern "C" void recomp_collection_erase_saves(uint8_t* rdram, recomp_context* ctx) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    for (int game = 2; game <= 3; game++) {
+        fs::path folders[2] = {
+            collection_platform::data_root().empty() ? fs::path()
+                                                     : collection_platform::data_root() / collection_platform::game_program(game) / "saves",
+            collection_platform::collection_root().empty() ? fs::path()
+                                                           : collection_platform::collection_root() / (game == 2 ? "MP2" : "MP3") / "saves",
+        };
+        for (const fs::path& folder : folders) {
+            if (folder.empty() || !fs::is_directory(folder, ec)) {
+                continue;
+            }
+            std::vector<fs::path> files;
+            for (const fs::directory_entry& entry : fs::directory_iterator(folder, ec)) {
+                if (entry.is_regular_file(ec)) {
+                    files.push_back(entry.path());
+                }
+            }
+            for (const fs::path& file : files) {
+                fs::remove(file, ec);
+                fprintf(stderr, "collection: erased %s\n", file.string().c_str());
+            }
+        }
+    }
+}
+
 extern "C" void recomp_collection_mp2_records(uint8_t* rdram, recomp_context* ctx) {
     gpr out = ctx->r4;
     ctx->r2 = 0;
