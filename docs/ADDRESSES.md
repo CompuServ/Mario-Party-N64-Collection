@@ -63,6 +63,15 @@ Text codes (MP1): 0x0B start, 0x0C…0x0D a choice, 0x0A newline, 0x10 space, 0x
 Overlays: 0x5B Mario Land, 0x52 → 0x4F/0x50 → 0x51 end of game, 0x70 coin results after each minigame, 0x61 queued
 after Bowser Land. Text space is 0x20. `tools\dump_mp2_messages.ps1` reads messages.
 
+Mario Land's board select (overlay 0x5B), found with an RDRAM dump and `tools\dl_textures.ps1`:
+- The cloud board, all eight icons painted in: one 200x160 CI8 picture drawn as 16 texture-rectangle strips of
+  200x10 (2,000 bytes each, contiguous), its palette RGBA5551 elsewhere (one run: picture 0x80288030, palette
+  0x80226F80; both in the game's heap, so found afresh each time). Mini-Game Land's star sits in the lower-left small
+  cloud and the Option Laboratory's spoon and wrench in the lower-right one.
+- The selected icon's highlight: a separate 32x32 I4 copy of that icon drawn tinted over it (the Horror Land ghost at
+  0x80258C60 in that run); the 48x48 and 64x64 I4 circles are the thought bubble's glow.
+- Its 3D models' textures (Toad: c167n, c168n, c170n, ...) are named in the texture registry at 0x800FD89C (0x34 an
+  entry: name, +0x28 pixels, +0x2C model, +0x30); the board isn't one of them.
 ## Mario Party 3 (recomp\mp3)
 
 | Address | Type | What |
