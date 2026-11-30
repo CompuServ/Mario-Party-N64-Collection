@@ -10,6 +10,18 @@ writes an overlay index into a struct found in RDRAM by its two magic words, and
 overlay it goes there instead. Use it to jump straight to the screen a change touches (a board, a menu, a result
 screen) instead of playing up to it.
 
+## MP2 boards with four computers: the test warp (build-046)
+
+Start MP2 by itself (no handoff file) with `MP_TEST_BOARD` set to a board's index (0 Western Land, 1 Pirate Land,
+2 Horror Land, 3 Space Land, 4 Mystery Land, 5 Bowser Land). It boots as always (the logos, so its data loads), skips
+the title, Mario Land opens on Rules Land without Toad's greeting, and the survey sends Rules Land's trip to its board
+to the chosen board with four computer players. Hold A (Space) through Rules Land's lines; the board then plays itself
+(a human-only Start is still asked on a minigame's rules screen when a human takes part).
+
+    $env:MP_TEST_BOARD = "3"; Start-Process recomp\mp2\build\MarioParty2Recompiled.exe -WorkingDirectory recomp\mp2; Remove-Item Env:\MP_TEST_BOARD
+
+Without the variable nothing changes (`recomp_collection_test_board`, MP2 0x8F000058, returns -1).
+
 ## Milestone builds: full scripted tests
 
 `tools\drive_game.ps1` starts a recomp (or `-Attach`es), presses keys and saves screenshots (PrintWindow,

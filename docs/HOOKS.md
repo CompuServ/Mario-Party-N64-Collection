@@ -66,6 +66,7 @@ text = "ctx->r5 = 0;"
 | func_800F6610_GameModeOverworld | start | village at 4:3 (collection_village_4x3) |
 | func_800F7020_OptionsHouse | 0x800F7270, 0x800F7324 | erase warning text; Start on Erase Data deletes MP2/MP3 saves |
 | func_800F72E0_AdventureModeSetup | 0x800F7854 | Stadium setup: 0x26D skipped, straight to 0x26E |
+| func_8005AA88 | 0x8005AAA8 | village Start pages: left/right taken away while a slide runs and 30 frames after (`collection_records_input`) |
 
 ## Mario Party 2
 
@@ -88,7 +89,7 @@ text = "ctx->r5 = 0;"
 | func_8010881C (0x5F, 0x60) | start | turn tier tables from the turns |
 | func_80109478_374B78_MinigameParkSetup | 0x801094EC | dial numbers painted 15/20/30 |
 | func_80102AD8_36DC78_BootLogos | start | collection: no logos, black held, done flag (u16 0x801011FC) |
-| func_80102800_3D4D20_TitleScreenAndIntro | start | collection: title's first start = its Start (Mario Land) |
+| func_80102800_3D4D20_TitleScreenAndIntro | start | collection: title's first start = its Start (Mario Land) | (also with MP_TEST_BOARD)
 | func_80103B54_380804_name_5B | 0x80103D00 | board select: slots 6 (Option Laboratory) and 7 (Mini-Game Land) not choosable |
 | omMain | start | in Mario Land (0x5B): those two icons painted out of the board picture |
 | func_801033E0_36EAE0_MinigameParkSetup | 0x80103468 | Stadium state 6: Trial set and state 0, or the leave question after B |
@@ -130,5 +131,5 @@ The survey's hooks come first in `us.toml`; the collection's title redirect is c
 | Game | Addresses | Natives |
 |---|---|---|
 | MP1 | 0x8F00003C–0x8F000058 | recomp_collection_launch, recomp_collection_take_return, recomp_collection_return_applied, recomp_collection_cache_size, recomp_collection_cache_read, recomp_collection_mp2_records, recomp_collection_erase_saves, recomp_collection_mp3_records |
-| MP2 | 0x8F000040–0x8F000054 | recomp_collection_active, recomp_collection_return, recomp_collection_mode, recomp_collection_log, recomp_collection_log_text, recomp_collection_dump |
+| MP2 | 0x8F000040–0x8F000058 | recomp_collection_active, recomp_collection_return, recomp_collection_mode, recomp_collection_log, recomp_collection_log_text, recomp_collection_dump, recomp_collection_test_board |
 | MP3 | 0x8F000030–0x8F00003C | recomp_collection_active, recomp_collection_return, recomp_collection_mode, recomp_collection_log |
