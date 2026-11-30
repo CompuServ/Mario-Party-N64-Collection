@@ -311,6 +311,33 @@ extern "C" void recomp_collection_mp2_records(uint8_t* rdram, recomp_context* ct
     ctx->r2 = 7;
 }
 
+// recomp_collection_mp3_records(out): Mario Party 3's minigame records, read from its save each time the village's
+// Start pages open, as (value, kind) pairs in the page's order: kind 60 a time in 1/60 s, -2 tenths of a metre, -3
+// points. Its save (EEPROM, "HUDSON" first) keeps GwCommon's mgRecord[10] (u16s; GWMgRecordSet) from byte 0x3F, the
+// whole structure 3 bits along (a value's top 3 bits in the byte before it): 0 Pump, Pump & Away (points, more is
+// better), 1 Cosmic Coaster, 2 Water Whirled, 5-7 Dizzy Dinghies' three courses (times; the minigame overlay's shared
+// record, func_800E5EA0_minigame, by overlay 0x10, 0x23, 0x46 + course), 3 Rockin' Raceway (a time), 4 Bowser Toss (its distance, more is better), 8 Mario's
+// Puzzle Party Pro (points), 9 Stardust Battle (a time). A new save's: 100, 3600, 3600, 1800, 1000, 3600 x 3, 0, 5400.
+// Returns the row count (10), or 0 without a save.
+extern "C" void recomp_collection_mp3_records(uint8_t* rdram, recomp_context* ctx) {
+    gpr out = ctx->r4;
+    ctx->r2 = 0;
+    fs::path path = collection_platform::game_folder(3) / "saves" / "marioparty3.n64.us.1.0.bin";
+    std::ifstream file(path, std::ios::binary);
+    std::vector<uint8_t> save((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    if (save.size() < 0x60 || memcmp(save.data(), "HUDSON", 6) != 0) {
+        return;
+    }
+    static const int indices[10] = { 0, 1, 2, 4, 3, 9, 8, 5, 6, 7 };
+    static const int kinds[10] = { -3, 60, 60, -2, 60, 60, -3, 60, 60, 60 };
+    for (int row = 0; row < 10; row++) {
+        size_t at = 0x3F + 2 * indices[row];
+        int32_t value = (((save[at] << 8) | save[at + 1]) >> 3) | ((save[at - 1] & 7) << 13);
+        MEM_W(row * 8, out) = value;
+        MEM_W(row * 8 + 4, out) = kinds[row];
+    }
+    ctx->r2 = 10;
+}
 
 // ---- Mario Party 2's and 3's ROMs from Mario Party 1's launcher (collection_roms.hpp) -------------------------------
 // XXH3 as librecomp hashes ROMs (its thirdparty xxHash, inlined here).

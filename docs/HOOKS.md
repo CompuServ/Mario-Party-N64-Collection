@@ -122,6 +122,6 @@ The survey's hooks come first in `us.toml`; the collection's title redirect is c
 
 | Game | Addresses | Natives |
 |---|---|---|
-| MP1 | 0x8F00003C–0x8F000054 | recomp_collection_launch, recomp_collection_take_return, recomp_collection_return_applied, recomp_collection_cache_size, recomp_collection_cache_read, recomp_collection_mp2_records, recomp_collection_erase_saves |
-| MP2 | 0x8F000040–0x8F000050 | recomp_collection_active, recomp_collection_return, recomp_collection_mode, recomp_collection_log, recomp_collection_log_text |
+| MP1 | 0x8F00003C–0x8F000058 | recomp_collection_launch, recomp_collection_take_return, recomp_collection_return_applied, recomp_collection_cache_size, recomp_collection_cache_read, recomp_collection_mp2_records, recomp_collection_erase_saves, recomp_collection_mp3_records |
+| MP2 | 0x8F000040–0x8F000054 | recomp_collection_active, recomp_collection_return, recomp_collection_mode, recomp_collection_log, recomp_collection_log_text, recomp_collection_dump |
 | MP3 | 0x8F000030–0x8F00003C | recomp_collection_active, recomp_collection_return, recomp_collection_mode, recomp_collection_log |

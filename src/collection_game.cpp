@@ -240,6 +240,24 @@ extern "C" void recomp_collection_log_text(uint8_t* rdram, recomp_context* ctx) 
     fflush(stderr);
 }
 
+// recomp_collection_dump(address, size, tag): game memory to %TEMP%\collection_dump_<tag>.bin, for study by hand.
+extern "C" void recomp_collection_dump(uint8_t* rdram, recomp_context* ctx) {
+    gpr address = ctx->r4;
+    uint32_t size = (uint32_t)ctx->r5;
+    char name[96];
+    snprintf(name, sizeof(name), "collection_dump_%08X.bin", (unsigned)(uint32_t)ctx->r6);
+    std::filesystem::path path = std::filesystem::temp_directory_path() / name;
+    FILE* file = fopen(path.string().c_str(), "wb");
+    if (file == nullptr) {
+        return;
+    }
+    for (uint32_t i = 0; i < size; i++) {
+        uint8_t b = (uint8_t)MEM_B(i, address);
+        fwrite(&b, 1, 1, file);
+    }
+    fclose(file);
+}
+
 extern "C" void recomp_collection_active(uint8_t* rdram, recomp_context* ctx) {
     check();
     ctx->r2 = active ? 1 : 0;
