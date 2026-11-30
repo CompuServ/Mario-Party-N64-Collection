@@ -93,6 +93,12 @@ text = "ctx->r5 = 0;"
 | omMain | start | in Mario Land (0x5B): those two icons painted out of the board picture |
 | func_801033E0_36EAE0_MinigameParkSetup | 0x80103468 | Stadium state 6: Trial set and state 0, or the leave question after B |
 | func_80110350_37BA50_MinigameParkSetup / func_801103A4_37BAA4 | start | Stadium welcome 0x687 skipped (message and its wait) |
+| func_800650F0_65CF0 | 0x80065620 | spaces to the star: letter widths and pictures prepared at the turn's start, before its help lines (`collection_star_turn_start`) |
+| func_800650F0_65CF0 | 0x80065658, 0x800656C0 | dice block made / ended: "N to the [star]" above the help lines (`collection_star_dice_up`, `_done`) |
+| func_800419A4_425A4 | start, 0x80041A54 | junction arrows: their list (a1) kept; the label made once the arrows are (`collection_star_fork_list`, `_start`) |
+| func_800412CC_41ECC | 0x8004131C | arrows each frame: the highlighted way (s1+0xC) shown (`collection_star_fork_frame`) |
+| func_8004108C_41C8C | start | arrows removed: the label removed (`collection_star_fork_end`) |
+| omMain | start | the label hidden while the board is paused or the help lines are down (`collection_star_frame`) |
 
 ## Mario Party 3
 

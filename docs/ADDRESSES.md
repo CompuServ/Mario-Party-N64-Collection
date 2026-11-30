@@ -59,6 +59,20 @@ Text codes (MP1): 0x0B start, 0x0C…0x0D a choice, 0x0A newline, 0x10 space, 0x
 | func_8005DA20_5E620 | func | pause opener (port) |
 | func_8005DCC8_5E8C8 | func | add coins |
 | func_8008BB48 | func | choice (window, default, 0) |
+| 0x800E18D0 / 0x800E18D4 | u16 / ptr | board spaces: count; table, 0x24 a space (type +1, coords +8, event list +0x20 of {s16 activation; s16 how; func}) |
+| 0x800E18D2 / 0x800E18D8 | u16 / ptr | chains: count; {s16 len; s16* spaces} |
+| 0x800E18E0 | ptr[18] | the board's space pictures by type (RGBA32, 16-byte header) |
+| 0x80100028 | s32 | steps left on the walk |
+| 0x800CCDD0-DC | ptr[4] | the dice block's help lines (func_80064F1C makes, func_80064FF8 removes) |
+| 0x800F920C | ptr | window records, 0x27C each (+0x3C x, +0x3E y, +0x6C sprite group, +0x6E picture slots) |
+| 0x800F60B0 | ptr[256] | SprAnimRead's pictures (animations) by number |
+| 0x800FA1B0 | ptr[] | sprite groups (a sprite: group + slot * 4 + 0xC) |
+| func_8005734C / func_800572E0 | func | SetNextChainAndSpace / SetPlayerOntoChain (player, chain, space) |
+| func_80041A74 / func_800419A4 | func | junction arrows (player, list[, style]) |
+| func_8008DACC | func | text size (count, s16 out[2], texts...): uses the text layout's globals, never while a window's text is laid out |
+
+Space types: 1 blue, 2 red, 4 happening, 5 chance, 6 item, 7 bank, 9 battle, 12 Bowser use a step; 14 the star, 15
+Baby Bowser's fake star. Text: 0x3D is the hyphen ("Mini=Game"); 0x2D is a picture code.
 
 Overlays: 0x5B Mario Land, 0x52 → 0x4F/0x50 → 0x51 end of game, 0x70 coin results after each minigame, 0x61 queued
 after Bowser Land. Text space is 0x20. `tools\dump_mp2_messages.ps1` reads messages.
