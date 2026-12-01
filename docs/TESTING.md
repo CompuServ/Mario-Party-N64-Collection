@@ -20,6 +20,9 @@ to the chosen board with four computer players. Hold A (Space) through Rules Lan
 
     $env:MP_TEST_BOARD = "3"; Start-Process recomp\mp2\build\MarioParty2Recompiled.exe -WorkingDirectory recomp\mp2; Remove-Item Env:\MP_TEST_BOARD
 
+`MP_TEST_COMPUTERS` (a hex mask of players 1-4, default `F`) picks which players the computer plays: `E` keeps
+player 1 human (Space at the dice block and the start banner; Enter on a minigame's rules screen).
+
 Without the variable nothing changes (`recomp_collection_test_board`, MP2 0x8F000058, returns -1).
 
 ## Milestone builds: full scripted tests

@@ -266,10 +266,17 @@ extern "C" void recomp_collection_active(uint8_t* rdram, recomp_context* ctx) {
 
 // recomp_collection_test_board(): for testing only, the environment's MP_TEST_BOARD (a board's index, 0 Western Land to
 // 5 Bowser Land), or -1 when it isn't set. The patches then take Rules Land's trip to its board to that board, played
-// by four computers (Mario Party 2's patches/collection.c, "Test warp").
+// by the computers in bits 8-11 (MP_TEST_COMPUTERS, a hex mask of players 1-4, default F: all four; E keeps player 1
+// human) (Mario Party 2's patches/collection.c, "Test warp").
 extern "C" void recomp_collection_test_board(uint8_t* rdram, recomp_context* ctx) {
     const char* board = getenv("MP_TEST_BOARD");
-    ctx->r2 = (gpr)(int32_t)(board != nullptr && board[0] >= '0' && board[0] <= '9' ? atoi(board) : -1);
+    if (board == nullptr || board[0] < '0' || board[0] > '9') {
+        ctx->r2 = (gpr)(int32_t)-1;
+        return;
+    }
+    const char* computers = getenv("MP_TEST_COMPUTERS");
+    int mask = computers != nullptr && computers[0] != 0 ? (int)(strtol(computers, nullptr, 16) & 0xF) : 0xF;
+    ctx->r2 = (gpr)(int32_t)((atoi(board) & 0xFF) | (mask << 8));
 }
 
 // recomp_collection_mode(): what Mario Party 1 started this game for: 0 a party (mode=party), 1 its one-player mode
