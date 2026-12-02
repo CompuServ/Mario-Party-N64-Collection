@@ -15,7 +15,8 @@
 // - The popup: "Player N Controller Connected", "Player N Controller Disconnected", or "Player N Controller Is Now
 //   Player M" when one moves, in a small window at the top that fades in, stays 3 seconds and fades out, one at a time.
 //   It is its own RecompFrontend context (as a mod's overlay is made), which never takes input or the mouse.
-// - Mappings for pads SDL knows only as joysticks (the 8BitDo 64), added once SDL is up.
+// - Mappings for pads SDL knows only as joysticks (the 8BitDo 64), given to SDL before it starts (its hint), and a
+//   game controller RecompFrontend still hasn't opened announced to it as connected.
 //
 // RecompFrontend has no call that puts a controller in a slot, so assignment is done through its own: assignment
 // started, a button press for each controller in turn (as Assign Players reads them), then confirmed. With no
@@ -74,6 +75,39 @@ namespace collection_controllers {
 #endif
         nullptr,
     };
+
+    // Before SDL starts (as the program starts): SDL reads extra mappings from this hint as its controllers start, so
+    // a pad on at launch is a game controller from the first, and RecompFrontend opens it with the others. Added after
+    // SDL was up, RecompFrontend never opened a pad that was already on: in a new program (each game, each switch
+    // between them) only the pads with a mapping of their own played.
+    inline void set_mapping_hint() {
+        std::string all;
+        for (const char** mapping = extra_mappings; *mapping != nullptr; mapping++) {
+            all += *mapping;
+            all += "\n";
+        }
+        const char* earlier = SDL_GetHint(SDL_HINT_GAMECONTROLLERCONFIG);
+        if (earlier != nullptr) {
+            all += earlier;
+        }
+        SDL_SetHint(SDL_HINT_GAMECONTROLLERCONFIG, all.c_str());
+    }
+
+    // A game controller RecompFrontend hasn't opened (a mapping added after SDL started) is announced to it as newly
+    // connected, which is when it opens one.
+    inline void announce_unopened() {
+        for (int i = 0; i < SDL_NumJoysticks(); i++) {
+            if (SDL_IsGameController(i) &&
+                recompinput::get_controller_from_joystick_id(SDL_JoystickGetDeviceInstanceID(i)) == nullptr) {
+                SDL_Event added{};
+                added.type = SDL_CONTROLLERDEVICEADDED;
+                added.cdevice.which = i;
+                SDL_PushEvent(&added);
+                fprintf(stderr, "collection: joystick %d \"%s\" announced to RecompFrontend\n", i,
+                        SDL_JoystickNameForIndex(i));
+            }
+        }
+    }
 
     inline void add_mappings() {
         for (const char** mapping = extra_mappings; *mapping != nullptr; mapping++) {
@@ -329,7 +363,10 @@ namespace collection_controllers {
             want.push_back(pad.controller);
         }
         if (want != now) {
+            fprintf(stderr, "collection: players %zu connected, %zu playing, assigning %zu\n", pads.size(), now.size(),
+                    want.size());
             assign(want);
+            fprintf(stderr, "collection: now %zu playing\n", current_players().size());
             state.applied = want;
         } else {
             state.applied = now;
@@ -372,6 +409,7 @@ namespace collection_controllers {
             std::this_thread::sleep_for(poll);
         }
         add_mappings();
+        announce_unopened();
         std::this_thread::sleep_for(std::chrono::seconds(1));
         load_list();
         Popup popup;
@@ -406,7 +444,7 @@ namespace collection_controllers {
     // Started once as the program starts (a detached thread, ending with the program), waiting for the interface.
     inline void start() {
         static std::once_flag once;
-        std::call_once(once, []() { std::thread(run).detach(); });
+        std::call_once(once, []() { set_mapping_hint(); std::thread(run).detach(); });
     }
 
     inline const bool started = (start(), true);
