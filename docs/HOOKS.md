@@ -66,7 +66,7 @@ text = "ctx->r5 = 0;"
 | func_800F6610_GameModeOverworld | start | village at 4:3 (collection_village_4x3) |
 | func_800F7020_OptionsHouse | 0x800F7270, 0x800F7324 | erase warning text; Start on Erase Data deletes MP2/MP3 saves |
 | func_800F72E0_AdventureModeSetup | 0x800F7854 | Stadium setup: 0x26D skipped, straight to 0x26E |
-| func_8005AA88 | 0x8005AAA8 | village Start pages: left/right taken away while a slide runs and 30 frames after (`collection_records_input`) |
+| func_8005AA88 | 0x8005AAA8 | village Start pages: left/right taken away while a slide runs and 15 frames (half a second) after (`collection_records_input`) |
 
 ## Mario Party 2
 

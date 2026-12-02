@@ -39,6 +39,7 @@
 #include "collection_window.hpp"
 #include "collection_cache.hpp"
 #include "collection_roms.hpp"
+#include "collection_controllers.hpp"
 
 namespace fs = std::filesystem;
 

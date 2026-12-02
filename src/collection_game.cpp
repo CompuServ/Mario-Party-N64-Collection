@@ -41,6 +41,7 @@
 #include "collection_window.hpp"
 #include "collection_game.hpp"
 #include "recompui/recompui.h"
+#include "collection_controllers.hpp"
 
 namespace fs = std::filesystem;
 
