@@ -13,6 +13,7 @@
 #pragma once
 
 #include <array>
+#include <cstdio>
 #include <atomic>
 #include <chrono>
 #include <deque>
@@ -98,11 +99,47 @@ namespace collection_controllers {
         }
     };
 
+    // Controllers SDL lists only as joysticks (no game controller mapping in recompcontrollerdb.txt), which
+    // RecompFrontend therefore never opens. The 8BitDo 64 (Bluetooth and its 2.4G receiver, 2dc8:3019, mode switch on
+    // D), from SDL_GameControllerDB (zlib licence), its buttons laid out for the N64 defaults: L shoulder b6 the left
+    // shoulder (N64 L), R shoulder b7 the right trigger (N64 R), the left Z b8 the left trigger (N64 Z), the right Z b9
+    // the right shoulder (free to bind), the C buttons the second stick (axes 2 and 3, N64 C).
+    inline const char* extra_mappings[] = {
+#if defined(_WIN32)
+        "03000000c82d00001930000000000000,8BitDo 64,a:b0,b:b1,back:b10,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,"
+        "guide:b12,leftshoulder:b6,leftstick:b13,lefttrigger:b8,leftx:a0,lefty:a1,rightshoulder:b9,righttrigger:b7,"
+        "rightx:a2,righty:a3,start:b11,platform:Windows,",
+#elif defined(__linux__)
+        "03000000c82d00001930000011010000,8BitDo 64,a:b0,b:b1,back:b10,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,"
+        "guide:b12,leftshoulder:b6,leftstick:b13,lefttrigger:b8,leftx:a0,lefty:a1,rightshoulder:b9,righttrigger:b7,"
+        "rightx:a2,righty:a3,start:b11,platform:Linux,",
+        "05000000c82d00001930000001000000,8BitDo 64,a:b0,b:b1,back:b10,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,"
+        "guide:b12,leftshoulder:b6,leftstick:b13,lefttrigger:b8,leftx:a0,lefty:a1,rightshoulder:b9,righttrigger:b7,"
+        "rightx:a2,righty:a3,start:b11,platform:Linux,",
+#endif
+        nullptr,
+    };
+
+    // Added once SDL is up: SDL then reports a pad already attached as a newly added game controller, which
+    // RecompFrontend opens as any other.
+    inline void add_mappings() {
+        for (const char** mapping = extra_mappings; *mapping != nullptr; mapping++) {
+            if (SDL_GameControllerAddMapping(*mapping) < 0) {
+                fprintf(stderr, "collection: controller mapping not added: %s\n", SDL_GetError());
+            }
+        }
+        for (int i = 0; i < SDL_NumJoysticks(); i++) {
+            fprintf(stderr, "collection: joystick %d \"%s\" %s\n", i, SDL_JoystickNameForIndex(i),
+                    SDL_IsGameController(i) ? "is a game controller" : "has no controller mapping");
+        }
+    }
+
     inline void run() {
         // Until the interface is up.
         while (!recompui::is_any_context_shown()) {
             std::this_thread::sleep_for(poll);
         }
+        add_mappings();
         std::this_thread::sleep_for(std::chrono::seconds(1));
         Popup popup;
         popup.make();
