@@ -12,3 +12,4 @@
 37  # ROMs in any order, Save Data / Portable Mode, three-dice icon
 45  # MP2 spaces to the star; back to the village on black
 49  # upstream merged; controller connected popup; pages rest 500 ms
+52  # players kept across games and launches; 8BitDo 64; reconnects to its slot
