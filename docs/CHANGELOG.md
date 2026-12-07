@@ -4,6 +4,17 @@ Mario Party N64 Collection joins the recompilations of Mario Party 1, 2 and 3 in
 
 Every test version is a numbered build (build-001, build-002, and so on). A star (★) marks a milestone build. An alpha is a build that was released to testers; its alpha number is shown in brackets. Newest builds are first. This list covers what a player would notice. `BUILDS.md` has the technical detail for each build.
 
+## build-057 ★ milestone (alpha-17)
+
+- New controller menu. Press the Star button (8BitDo 64 or NSO N64 controller), Back/View/Select on other controllers, or Escape on the keyboard during a game, and pick with Up/Down and A:
+  - **Continue** (highlighted first): back to the game. B, Star or Back also close the menu.
+  - **Restart**: straight back to Mario Party 1's Mushroom Village, from any of the three games, to pick something else to do. Nothing from the party in progress is kept.
+  - **Assign Controllers**: the Assign Players screen; the menu comes back when you are done.
+  - **Settings**: the usual settings. B now leaves them and returns to this menu, with Settings still highlighted.
+  - **Quit Game**: closes the game, back to your desktop or game launcher.
+- The Home button is left to Steam and the system.
+- Fixed: "Player N Controller Connected" notices and player lights could stay off in MP2 and MP3 (and in MP1 after coming back from them) until a menu had been opened.
+
 ## build-056
 
 - First launch only: on a tablet (a touch screen or tablet flag, plus a screen rotation sensor), or when started from Steam, another game launcher, SteamOS or Wine, the collection opens fullscreen. After that it keeps whatever you choose (Graphics tab, F11 or Alt+Enter), however it is started.

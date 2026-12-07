@@ -42,6 +42,8 @@
 #include <SDL.h>
 
 #include "recompui/recompui.h"
+#include "ultramodern/ultramodern.hpp"
+#include "recompui/config.h"
 #include "recompinput/input_state.h"
 #include "recompinput/players.h"
 #include "core/ui_context.h"
@@ -377,6 +379,23 @@ namespace collection_controllers {
     }
 
     // ---- The popup ----
+    // The interface is up: a menu shown (the launcher screen), or, started with --boot (where none is shown before the
+    // game runs), the game started and RecompFrontend's settings made.
+    inline bool interface_ready() {
+        if (recompui::is_any_context_shown()) {
+            return true;
+        }
+        if (!ultramodern::is_game_started()) {
+            return false;
+        }
+        try {
+            recompui::config::get_config_context_id();
+            return true;
+        } catch (...) {
+            return false;
+        }
+    }
+
     struct Popup {
         recompui::ContextId context = recompui::ContextId::null();
         recompui::Element* box = nullptr;
@@ -542,7 +561,7 @@ namespace collection_controllers {
 
     inline void run() {
         // Until the interface is up (and SDL with it).
-        while (!recompui::is_any_context_shown()) {
+        while (!interface_ready()) {
             std::this_thread::sleep_for(poll);
         }
         add_mappings();

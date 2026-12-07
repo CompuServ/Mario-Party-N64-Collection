@@ -41,6 +41,7 @@
 #include "collection_roms.hpp"
 #include "collection_controllers.hpp"
 #include "collection_crash.hpp"
+#include "collection_menu.hpp"
 
 namespace fs = std::filesystem;
 
@@ -107,6 +108,38 @@ namespace {
         return text;
     }
 }
+
+// The collection menu's Restart (collection_menu.hpp): Mario Party 1 started again, straight to the Mushroom Village
+// (the handoff's state=quit, as from Mario Party 2 or 3's ways back), nothing saved; this one quits.
+static bool restart_to_village() {
+    fs::path exe_path = own_exe();
+    fs::path handoff = handoff_path();
+    if (exe_path.empty() || handoff.empty()) {
+        return false;
+    }
+    Fields fields;
+    fields["version"] = "1";
+    fields["session"] = new_session();
+    fields["target"] = "mp1";
+    fields["state"] = "quit";
+    fields["stars"] = "0";
+    fields["coins"] = "0";
+    std::u8string exe_utf8 = exe_path.u8string();
+    fields["mp1"] = std::string(exe_utf8.begin(), exe_utf8.end());
+    if (!write_fields(handoff, fields)) {
+        return false;
+    }
+    collection_window::before_handover();
+    if (!start_exe(exe_path)) {
+        std::error_code ec;
+        fs::remove(handoff, ec);
+        return false;
+    }
+    ultramodern::quit();
+    return true;
+}
+
+static const bool menu_hooks_set = (collection_menu::restart() = restart_to_village, true);
 
 extern "C" void recomp_collection_launch(uint8_t* rdram, recomp_context* ctx) {
     int32_t game = (int32_t)ctx->r4;

@@ -43,6 +43,7 @@
 #include "recompui/recompui.h"
 #include "collection_controllers.hpp"
 #include "collection_crash.hpp"
+#include "collection_menu.hpp"
 
 namespace fs = std::filesystem;
 
@@ -341,6 +342,21 @@ extern "C" void recomp_collection_return(uint8_t* rdram, recomp_context* ctx) {
     ctx->r2 = 1;
     ultramodern::quit();
 }
+
+// The collection menu (collection_menu.hpp): Restart is the way back to the village (kind 0) where Mario Party 1
+// started this game; Quit Game copies any settings change to Mario Party 1's first.
+static const bool menu_hooks_set = [] {
+    collection_menu::restart() = [] {
+        if (!hand_back(0, 0, 0)) {
+            return false;
+        }
+        ultramodern::quit();
+        return true;
+    };
+    collection_menu::can_restart() = [] { return collection_game::started_by_collection(); };
+    collection_menu::before_quit() = [] { settings_to_master(); };
+    return true;
+}();
 
 // ---- From this game's launcher screen (collection_game.hpp) ----
 bool collection_game::started_by_collection() {

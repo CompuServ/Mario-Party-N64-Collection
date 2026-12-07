@@ -13,3 +13,4 @@
 45  # MP2 spaces to the star; back to the village on black
 49  # upstream merged; controller connected popup; pages rest 500 ms
 52  # players kept across games and launches; 8BitDo 64; reconnects to its slot
+57  # controller menu (Star/Back/Escape): Continue, Restart, Assign Controllers, Settings, Quit Game
