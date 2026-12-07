@@ -1,4 +1,4 @@
-<#
+﻿<#
 Copies the three recomps' current builds (recomp\mp1, mp2, mp3) into the next numbered folder of bin\ (build-001,
 build-002, ...), so every build stays runnable on its own and can be compared with the others, then keeps bin\ to the
 last 10 builds plus the milestones listed in docs\milestones.txt (one build number a line).
@@ -13,6 +13,7 @@ Each bin\build-NNN folder holds:
   MP2\, MP3\              Mario Party 2 and 3 the same way (MarioParty2Recompiled.exe, MarioParty3Recompiled.exe).
   changes\mp1|mp2|mp3\changes.patch   git diff of each recomp against its upstream commit (us.toml, patches\, src\,
                           CMakeLists.txt), new files included; changes\mpN\files\ copies of every changed or new file.
+  pdb\                    each game's .pdb, to read crashes\crash-log.txt's offsets against (never in an alpha).
   BUILD.txt               build number, date, each recomp's commit and the notes given with -Notes.
 
 Usage (after the three builds succeeded):
@@ -63,6 +64,12 @@ foreach ($g in $games) {
         Copy-Item (Join-Path $repo $f) $folder
     }
     Copy-Item (Join-Path $repo "assets") $folder -Recurse
+    # Its .pdb, kept with the build (not in an alpha) to read a crash log's offsets against (src\collection_crash.hpp).
+    $pdb = Join-Path $repo ("build\" + [IO.Path]::GetFileNameWithoutExtension($g.Exe) + ".pdb")
+    if (Test-Path $pdb) {
+        New-Item -ItemType Directory (Join-Path $dest "pdb") -Force | Out-Null
+        Copy-Item $pdb (Join-Path $dest "pdb")
+    }
 
     # What the collection changed in the recomp: a patch of the tracked files, plus the new ones.
     $changes = Join-Path (Join-Path $dest "changes") $g.Key

@@ -57,5 +57,10 @@ byte isn't `+`. Leave "Use IPv4" off unless WSL needs it: with it on, ares liste
 
 ## Crashes
 
+From build-054 each game writes `crashes\crash-log.txt` (time, program, build, exception, module+offset) and a minidump
+(`crash-<date>-<time>-<program>.dmp`) in the collection folder (`src\collection_crash.hpp`); read an offset against that
+build's `bin\build-NNN\pdb\` (the same `llvm-symbolizer` line), or open the dump in Visual Studio or WinDbg with that folder
+as the symbol path. Otherwise:
+
 Windows event log, event ID 1000, gives the fault offset. Symbolize with the RelWithDebInfo `.pdb`:
 `llvm-symbolizer --obj=build\MarioPartyRecompiled.exe 0x<140000000 + offset>`.

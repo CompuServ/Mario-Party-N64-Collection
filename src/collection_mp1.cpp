@@ -40,6 +40,7 @@
 #include "collection_cache.hpp"
 #include "collection_roms.hpp"
 #include "collection_controllers.hpp"
+#include "collection_crash.hpp"
 
 namespace fs = std::filesystem;
 

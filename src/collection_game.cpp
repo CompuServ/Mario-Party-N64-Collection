@@ -42,6 +42,7 @@
 #include "collection_game.hpp"
 #include "recompui/recompui.h"
 #include "collection_controllers.hpp"
+#include "collection_crash.hpp"
 
 namespace fs = std::filesystem;
 
