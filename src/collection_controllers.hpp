@@ -17,6 +17,7 @@
 //   It is its own RecompFrontend context (as a mod's overlay is made), which never takes input or the mouse.
 // - Mappings for pads SDL knows only as joysticks (the 8BitDo 64), given to SDL before it starts (its hint), and a
 //   game controller RecompFrontend still hasn't opened announced to it as connected.
+// - Player lights: each controller told its player number through SDL (its player LEDs where SDL drives the pad).
 // - One controller database: the three games' recompcontrollerdb.txt merged and shared as each game starts
 //   (share_database).
 //
@@ -491,6 +492,21 @@ namespace collection_controllers {
             state.applied = want;
         } else {
             state.applied = now;
+        }
+
+        // Player lights (build-056): each controller told its player number (0-3, -1 for one not playing) through SDL,
+        // which lights a pad's player LEDs (Switch Pro and NSO controllers, PS5's) or its light bar (PS4) where SDL
+        // drives the pad itself (its HIDAPI drivers); a pad SDL only reads as a plain joystick takes no command.
+        for (const Pad& pad : pads) {
+            int index = -1;
+            for (size_t i = 0; i < order.size(); i++) {
+                if (order[i].controller == pad.controller) {
+                    index = int(i);
+                }
+            }
+            if (SDL_GameControllerGetPlayerIndex(pad.controller) != index) {
+                SDL_GameControllerSetPlayerIndex(pad.controller, index);
+            }
         }
 
         // What changed for whom, by controller (none on the first look).

@@ -4,6 +4,11 @@ Mario Party N64 Collection joins the recompilations of Mario Party 1, 2 and 3 in
 
 Every test version is a numbered build (build-001, build-002, and so on). A star (★) marks a milestone build. An alpha is a build that was released to testers; its alpha number is shown in brackets. Newest builds are first. This list covers what a player would notice. `BUILDS.md` has the technical detail for each build.
 
+## build-056
+
+- First launch only: on a tablet (a touch screen or tablet flag, plus a screen rotation sensor), or when started from Steam, another game launcher, SteamOS or Wine, the collection opens fullscreen. After that it keeps whatever you choose (Graphics tab, F11 or Alt+Enter), however it is started.
+- Controllers are told which player they are, so pads whose player lights the system can drive (Switch Pro and NSO controllers, PlayStation pads) show P1-P4.
+
 ## build-055
 
 - MP1 and MP2: the "N to the star" count at the dice block now appears a quarter of a second after the dice block (was half a second).

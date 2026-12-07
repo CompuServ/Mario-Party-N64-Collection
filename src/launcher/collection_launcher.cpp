@@ -28,6 +28,8 @@
 #endif
 #include <windows.h>
 #include <tlhelp32.h>
+#include <powrprof.h>
+#pragma comment(lib, "powrprof.lib")
 
 #include "../collection_platform.hpp"
 #include "../collection_window.hpp"
@@ -272,10 +274,9 @@ namespace {
 
     // Started for a couch or handheld: under SteamOS, Wine or Proton, or by a game launcher (Steam's environment, a
     // launcher among this process's parents up to the desktop, or a launcher's window in front as it started), where
-    // the game should simply open fullscreen with no menu to use. What was found goes to launcher.log in the
-    // collection's folder (Data\ when portable), for a launcher that still isn't recognised.
-    bool started_from_game_launcher() {
-        std::wstring log;
+    // the game should simply open fullscreen with no menu to use. What was found is added to `log` (launcher.log in
+    // the collection's folder, Data\ when portable), for a launcher that still isn't recognised.
+    bool started_from_game_launcher(std::wstring& log) {
         bool found = false;
         if (collection_platform::runs_under_wine()) {
             log += L"Wine/Proton/SteamOS: yes\n";
@@ -345,21 +346,66 @@ namespace {
                 found = true;
             }
         }
-        log += found ? L"fullscreen: yes\n" : L"fullscreen: no (as saved)\n";
-        std::filesystem::path folder = collection_platform::collection_folder();
-        if (!folder.empty()) {
-            std::error_code ec;
-            std::filesystem::create_directories(folder, ec);
-            int size = WideCharToMultiByte(CP_UTF8, 0, log.c_str(), (int)log.size(), nullptr, 0, nullptr, nullptr);
-            std::string text(size, '\0');
-            WideCharToMultiByte(CP_UTF8, 0, log.c_str(), (int)log.size(), text.data(), size, nullptr, nullptr);
-            FILE* file = nullptr;
-            if (_wfopen_s(&file, (folder / L"launcher.log").c_str(), L"wb") == 0 && file != nullptr) {
-                fwrite(text.data(), 1, text.size(), file);
-                fclose(file);
-            }
-        }
+        log += std::wstring(L"game launcher, SteamOS or Wine: ") + (found ? L"yes" : L"no") + L"\n";
         return found;
+    }
+
+    // A tablet (build-056): a tablet flag (the maker's platform role Slate, or a touch screen built in, what Windows'
+    // "Pen and Touch" shows) and a screen rotation sensor (GetAutoRotationState without AR_NOSENSOR) both, so a desktop
+    // with a touch monitor, or a laptop without a sensor, isn't one. tools\tablet_probe.c shows the same readings.
+    bool is_tablet(std::wstring& log) {
+        POWER_PLATFORM_ROLE role = PowerDeterminePlatformRoleEx(POWER_PLATFORM_ROLE_V2);
+        bool touch = (GetSystemMetrics(SM_DIGITIZER) & NID_INTEGRATED_TOUCH) != 0;
+        AR_STATE rotation = AR_ENABLED;
+        bool sensor = GetAutoRotationState(&rotation) && !(rotation & AR_NOSENSOR);
+        bool tablet = (role == PlatformRoleSlate || touch) && sensor;
+        log += L"platform role: " + std::to_wstring((int)role) + L" (8 slate), touch screen built in: " +
+               (touch ? L"yes" : L"no") + L", rotation sensor: " + (sensor ? L"yes" : L"no") + L"\ntablet: " +
+               (tablet ? L"yes" : L"no") + L"\n";
+        return tablet;
+    }
+
+    void write_log(const std::wstring& log) {
+        std::filesystem::path folder = collection_platform::collection_folder();
+        if (folder.empty()) {
+            return;
+        }
+        std::error_code ec;
+        std::filesystem::create_directories(folder, ec);
+        int size = WideCharToMultiByte(CP_UTF8, 0, log.c_str(), (int)log.size(), nullptr, 0, nullptr, nullptr);
+        std::string text(size, '\0');
+        WideCharToMultiByte(CP_UTF8, 0, log.c_str(), (int)log.size(), text.data(), size, nullptr, nullptr);
+        FILE* file = nullptr;
+        if (_wfopen_s(&file, (folder / L"launcher.log").c_str(), L"wb") == 0 && file != nullptr) {
+            fwrite(text.data(), 1, text.size(), file);
+            fclose(file);
+        }
+    }
+
+    // Fullscreen by default on a fresh configuration only (build-056): when Mario Party 1 has no graphics.json yet (its
+    // first launch) and this is a tablet or was started by a game launcher, SteamOS or Wine, a graphics.json of that
+    // one setting is written (every other option loads at its default, and the game fills the file in). Once the file
+    // exists the player's own choice (the Graphics tab, F11, Alt+Enter) is kept, whatever starts the collection.
+    void fresh_window_mode() {
+        std::wstring log;
+        bool launcher = started_from_game_launcher(log);
+        bool tablet = is_tablet(log);
+        std::filesystem::path folder = collection_platform::game_folder(1);
+        std::error_code ec;
+        bool fresh = !folder.empty() && !std::filesystem::exists(folder / L"graphics.json", ec);
+        log += std::wstring(L"fresh configuration: ") + (fresh ? L"yes" : L"no") + L"\n";
+        if (fresh && (launcher || tablet)) {
+            std::filesystem::create_directories(folder, ec);
+            FILE* file = nullptr;
+            if (_wfopen_s(&file, (folder / L"graphics.json").c_str(), L"wb") == 0 && file != nullptr) {
+                fputs("{\n    \"wm_option\": \"Fullscreen\"\n}", file);
+                fclose(file);
+                log += L"fullscreen: yes (written for the first launch)\n";
+            }
+        } else {
+            log += L"fullscreen: as saved\n";
+        }
+        write_log(log);
     }
 
     bool start_mario_party_1() {
@@ -381,10 +427,9 @@ namespace {
         for (int game = 1; game <= 3; game++) {
             collection_platform::prepare_portable(game);
         }
-        // From a game launcher, SteamOS or Wine: fullscreen (Mario Party 1's saved window mode, which 2 and 3 share).
-        if (started_from_game_launcher()) {
-            collection_window::save_window_mode(true);
-        }
+        // A first launch on a tablet, or from a game launcher, SteamOS or Wine: fullscreen (Mario Party 1's window mode,
+        // which 2 and 3 share); after that, as the player left it.
+        fresh_window_mode();
         bool boot = std::filesystem::exists(collection_platform::game_folder(1) / L"marioparty.n64.us.1.0.z64", ec) &&
                     std::filesystem::exists(collection_platform::game_folder(2) / L"marioparty2.n64.us.1.0.z64", ec) &&
                     std::filesystem::exists(collection_platform::game_folder(3) / L"marioparty3.n64.us.1.0.z64", ec);
