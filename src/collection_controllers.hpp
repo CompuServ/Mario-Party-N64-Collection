@@ -17,6 +17,8 @@
 //   It is its own RecompFrontend context (as a mod's overlay is made), which never takes input or the mouse.
 // - Mappings for pads SDL knows only as joysticks (the 8BitDo 64), given to SDL before it starts (its hint), and a
 //   game controller RecompFrontend still hasn't opened announced to it as connected.
+// - One controller database: the three games' recompcontrollerdb.txt merged and shared as each game starts
+//   (share_database).
 //
 // RecompFrontend has no call that puts a controller in a slot, so assignment is done through its own: assignment
 // started, a button press for each controller in turn (as Assign Players reads them), then confirmed. With no
@@ -57,19 +59,21 @@ namespace collection_controllers {
 
     // ---- Mappings ----
     // The 8BitDo 64 (Bluetooth and its 2.4G receiver, 2dc8:3019, mode switch on D), from SDL_GameControllerDB (zlib
-    // licence), its buttons laid out for the N64 defaults: L shoulder b6 the left shoulder (N64 L), R shoulder b7 the
-    // right trigger (N64 R), both Z buttons (b8 left, b9 right) the left trigger (N64 Z), the C buttons the second stick
-    // (axes 2 and 3, N64 C). SDL reads an output with two inputs from whichever is pressed.
+    // licence), its buttons laid out for the N64 defaults: B (b1) the west face button, which RecompFrontend's defaults
+    // read as N64 B, as an Xbox pad's X (the database's east button is C-right there, so B did nothing as B before
+    // build-055); L shoulder b6 the left shoulder (N64 L), R shoulder b7 the right trigger (N64 R), both Z buttons (b8
+    // left, b9 right) the left trigger (N64 Z), the C buttons the second stick (axes 2 and 3, N64 C). SDL reads an
+    // output with two inputs from whichever is pressed.
     inline const char* extra_mappings[] = {
 #if defined(_WIN32)
-        "03000000c82d00001930000000000000,8BitDo 64,a:b0,b:b1,back:b10,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,"
+        "03000000c82d00001930000000000000,8BitDo 64,a:b0,x:b1,back:b10,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,"
         "guide:b12,leftshoulder:b6,leftstick:b13,lefttrigger:b8,lefttrigger:b9,leftx:a0,lefty:a1,righttrigger:b7,"
         "rightx:a2,righty:a3,start:b11,platform:Windows,",
 #elif defined(__linux__)
-        "03000000c82d00001930000011010000,8BitDo 64,a:b0,b:b1,back:b10,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,"
+        "03000000c82d00001930000011010000,8BitDo 64,a:b0,x:b1,back:b10,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,"
         "guide:b12,leftshoulder:b6,leftstick:b13,lefttrigger:b8,lefttrigger:b9,leftx:a0,lefty:a1,righttrigger:b7,"
         "rightx:a2,righty:a3,start:b11,platform:Linux,",
-        "05000000c82d00001930000001000000,8BitDo 64,a:b0,b:b1,back:b10,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,"
+        "05000000c82d00001930000001000000,8BitDo 64,a:b0,x:b1,back:b10,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,"
         "guide:b12,leftshoulder:b6,leftstick:b13,lefttrigger:b8,lefttrigger:b9,leftx:a0,lefty:a1,righttrigger:b7,"
         "rightx:a2,righty:a3,start:b11,platform:Linux,",
 #endif
@@ -121,17 +125,126 @@ namespace collection_controllers {
         }
     }
 
+    inline std::string lower(std::string text) {
+        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        return text;
+    }
+
+    // ---- One controller database for the three games (build-055) ----
+    // Each game loads recompcontrollerdb.txt (SDL_GameControllerDB's mappings) from its own folder as it starts, and
+    // each recomp ships its own copy. As a game starts (before SDL or the game reads it), the three copies of an
+    // installed collection (MP1\, MP2\, MP3\ beside the launcher) are merged into one and written to every folder whose
+    // copy differs: a mapping (one a line, by its GUID and platform) from the copy changed last wins, then MP1's, then
+    // the others', so a controller added to any game's copy reaches the other two the next time any game starts (only
+    // one game runs at a time, and each writes before it reads). Nothing happens outside an install (a game run from
+    // its repo).
+    inline std::string mapping_key(const std::string& line) {
+        size_t comma = line.find(',');
+        if (line.empty() || line[0] == '#' || comma == std::string::npos) {
+            return {};
+        }
+        size_t platform = line.find("platform:");
+        std::string where = platform == std::string::npos ? std::string()
+                                                          : line.substr(platform, line.find(',', platform) - platform);
+        return lower(line.substr(0, comma)) + "|" + where;
+    }
+
+    inline void share_database() {
+        namespace fs = std::filesystem;
+        fs::path root = collection_platform::collection_root();
+        if (root.empty()) {
+            return;
+        }
+        struct Copy {
+            fs::path path;
+            std::vector<std::string> lines;
+            fs::file_time_type changed;
+            std::string text;
+        };
+        std::vector<Copy> copies;
+        for (const char* game : { "MP1", "MP2", "MP3" }) {
+            Copy copy{ root / game / "recompcontrollerdb.txt" };
+            std::error_code error;
+            if (!fs::is_regular_file(copy.path, error)) {
+                continue;
+            }
+            copy.changed = fs::last_write_time(copy.path, error);
+            std::ifstream in(copy.path, std::ios::binary);
+            std::string line;
+            while (std::getline(in, line)) {
+                if (!line.empty() && line.back() == '\r') {
+                    line.pop_back();
+                }
+                copy.lines.push_back(line);
+                copy.text += line + "\n";
+            }
+            copies.push_back(std::move(copy));
+        }
+        if (copies.size() < 2) {
+            return;
+        }
+        // The order mappings are taken in: the copy changed last, then MP1's, then the others'.
+        std::vector<size_t> order;
+        size_t newest = 0;
+        for (size_t i = 1; i < copies.size(); i++) {
+            if (copies[i].changed > copies[newest].changed) {
+                newest = i;
+            }
+        }
+        order.push_back(newest);
+        for (size_t i = 0; i < copies.size(); i++) {
+            if (i != newest) {
+                order.push_back(i);
+            }
+        }
+        std::string merged;
+        std::vector<std::string> seen;
+        // The copy taken first as it is (its comments and blank lines kept in place), then the others' mappings it
+        // lacks; every mapping once.
+        for (size_t index : order) {
+            for (const std::string& line : copies[index].lines) {
+                std::string key = mapping_key(line);
+                if (key.empty()) {
+                    if (index == order[0]) {
+                        merged += line + "\n";
+                    }
+                    continue;
+                }
+                if (std::find(seen.begin(), seen.end(), key) != seen.end()) {
+                    continue;
+                }
+                seen.push_back(key);
+                merged += line + "\n";
+            }
+        }
+        for (const Copy& copy : copies) {
+            if (copy.text == merged) {
+                continue;
+            }
+            fs::path temp = copy.path;
+            temp += ".new";
+            {
+                std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+                out << merged;
+                if (!out) {
+                    continue;
+                }
+            }
+            std::error_code error;
+            fs::rename(temp, copy.path, error);
+            if (error) {
+                fs::remove(temp, error);
+                fprintf(stderr, "collection: controller database not shared to %s\n", copy.path.string().c_str());
+            }
+        }
+    }
+
     // ---- The controllers connected ----
     struct Pad {
         std::string key;   // its identity in players.txt
         std::string name;
         SDL_GameController* controller;
     };
-
-    inline std::string lower(std::string text) {
-        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-        return text;
-    }
 
     // A pad's identity: its device path, which for a Bluetooth pad holds its own address (four of one model stay
     // apart), and for a wired one its port; where there is no lasting path (Linux's event files), its GUID and serial.
@@ -305,6 +418,7 @@ namespace collection_controllers {
 
     // ---- Each tenth of a second ----
     struct State {
+        bool assigning = false;  // Assign Players was open at the last look
         std::vector<Pad> last_pads;
         std::vector<SDL_GameController*> applied;
         bool first = true;
@@ -317,14 +431,21 @@ namespace collection_controllers {
 
     inline void step(State& state) {
         if (recompinput::playerassignment::is_active()) {
+            state.assigning = true;
             return;  // Assign Players is open: the player's choice, read once it is confirmed.
         }
         std::vector<Pad> pads = connected();
         std::vector<SDL_GameController*> now = current_players();
         bool changed = false;
 
-        // Players assigned by hand since: those controllers to the list's front, in their order.
-        if (!state.first && now != state.applied) {
+        // Players assigned by hand (Assign Players was open and is closed now): those controllers to the list's front,
+        // in their order. Any other difference from what was applied (RecompFrontend giving a returning pad of the same
+        // model the first free slot of that model, a pad opened late) is not the player's choice and is put back to the
+        // list's order below, without touching the list (build-055: a game could swap players 1 and 2 that way and
+        // rewrite players.txt with the swap).
+        bool by_hand = state.assigning;
+        state.assigning = false;
+        if (!state.first && by_hand && now != state.applied) {
             std::vector<std::string> front;
             for (SDL_GameController* controller : now) {
                 for (const Pad& pad : pads) {
@@ -444,7 +565,11 @@ namespace collection_controllers {
     // Started once as the program starts (a detached thread, ending with the program), waiting for the interface.
     inline void start() {
         static std::once_flag once;
-        std::call_once(once, []() { set_mapping_hint(); std::thread(run).detach(); });
+        std::call_once(once, []() {
+            share_database();
+            set_mapping_hint();
+            std::thread(run).detach();
+        });
     }
 
     inline const bool started = (start(), true);

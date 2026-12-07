@@ -4,6 +4,15 @@ Mario Party N64 Collection joins the recompilations of Mario Party 1, 2 and 3 in
 
 Every test version is a numbered build (build-001, build-002, and so on). A star (★) marks a milestone build. An alpha is a build that was released to testers; its alpha number is shown in brackets. Newest builds are first. This list covers what a player would notice. `BUILDS.md` has the technical detail for each build.
 
+## build-055
+
+- MP1 and MP2: the "N to the star" count at the dice block now appears a quarter of a second after the dice block (was half a second).
+- 8BitDo 64 controller: its B button now works as the N64 B button (it was acting as C-right).
+- Fixed players 1 and 2 swapping when switching between games with two controllers of the same model: the player order from the collection's list is now restored, and only Assign Players changes it.
+- The three games now share one controller database: a controller mapping added to any game's `recompcontrollerdb.txt` reaches the other two the next time a game starts.
+- MP3: all four players can be computers in Party Mode. Story Mode keeps one human player, because you have to win its boards yourself.
+- New tool for testers: `TabletProbe.exe` (in the build folder, not in alphas) shows what Windows reports about touch, pen and screen rotation, to help detect tablets later.
+
 ## build-054
 
 - MP1 and MP2: the "N to the star" count at the dice block now appears half a second after the dice block does, once the board has settled (looking into an occasional MP1 crash on the first turn after a minigame's results).
