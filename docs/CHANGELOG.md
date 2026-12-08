@@ -4,6 +4,12 @@ Mario Party N64 Collection joins the recompilations of Mario Party 1, 2 and 3 in
 
 Every test version is a numbered build (build-001, build-002, and so on). A star (★) marks a milestone build. An alpha is a build that was released to testers; its alpha number is shown in brackets. Newest builds are first. This list covers what a player would notice. `BUILDS.md` has the technical detail for each build.
 
+## build-058
+
+- The controller menu now asks before Restart and Quit Game, with No highlighted first so a stray press can't end your party: "Would you like to Restart the game? You will return to the Mushroom Village and all unsaved progress will be lost." and "Would you like to Quit the game? Any unsaved progress will be lost."
+- The menu shows each player's controller: "Player 1: Connected | Player 2: Disconnected | ...", white when connected, grey when not, and it updates while the menu is open.
+- Player lights follow the player order: when a controller leaves or joins and players move up (player 2 leaves, player 3 becomes player 2), every controller's lights are updated to its new player number.
+
 ## build-057 ★ milestone (alpha-17)
 
 - New controller menu. Press the Star button (8BitDo 64 or NSO N64 controller), Back/View/Select on other controllers, or Escape on the keyboard during a game, and pick with Up/Down and A:

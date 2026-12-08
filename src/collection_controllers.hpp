@@ -27,6 +27,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cctype>
 #include <chrono>
@@ -443,7 +444,12 @@ namespace collection_controllers {
         std::vector<SDL_GameController*> applied;
         bool first = true;
         std::deque<std::string> messages;
+        std::vector<std::pair<SDL_GameController*, int>> lights;  // each pad's player number at the last change
+        int light_ticks = -1;  // steps since the lights changed (-1: all sent)
     };
+
+    // Which of players 1-4 have a controller (bit 0 = player 1), for the collection menu's status line.
+    inline std::atomic<int> connected_slots{0};
 
     inline std::string player_text(int p) {
         return "Player " + std::to_string(p + 1) + " Controller";
@@ -513,9 +519,15 @@ namespace collection_controllers {
             state.applied = now;
         }
 
-        // Player lights (build-056): each controller told its player number (0-3, -1 for one not playing) through SDL,
-        // which lights a pad's player LEDs (Switch Pro and NSO controllers, PS5's) or its light bar (PS4) where SDL
-        // drives the pad itself (its HIDAPI drivers); a pad SDL only reads as a plain joystick takes no command.
+        // Player lights (build-056, build-058): each controller told its player number (0-3, -1 for one not playing)
+        // through SDL, which lights a pad's player LEDs (Switch Pro and NSO controllers, PS5's) or its light bar (PS4)
+        // where SDL drives the pad itself (its HIDAPI drivers); a pad SDL only reads as a plain joystick takes no
+        // command. build-056 sent a number only where SDL's own record differed, and a pad moved up a slot (player 2
+        // gone, player 3 now player 2) could keep its old lights; now, whenever any pad's number changes or a pad comes
+        // or goes, every pad is sent its number, not-playing pads first and then players 1-4 in order (SDL moves a pad
+        // holding a number to a free one when that number is given to another), and the same again 0.5 s and 2 s later,
+        // for a pad that has only just connected and drops what it is sent at first.
+        std::vector<std::pair<SDL_GameController*, int>> lights;
         for (const Pad& pad : pads) {
             int index = -1;
             for (size_t i = 0; i < order.size(); i++) {
@@ -523,10 +535,38 @@ namespace collection_controllers {
                     index = int(i);
                 }
             }
-            if (SDL_GameControllerGetPlayerIndex(pad.controller) != index) {
-                SDL_GameControllerSetPlayerIndex(pad.controller, index);
+            lights.push_back({pad.controller, index});
+        }
+        if (lights != state.lights) {
+            state.lights = lights;
+            state.light_ticks = 0;
+        }
+        if (state.light_ticks == 0 || state.light_ticks == 5 || state.light_ticks == 20) {
+            for (const auto& [controller, index] : lights) {
+                if (index < 0) {
+                    SDL_GameControllerSetPlayerIndex(controller, -1);
+                }
+            }
+            for (int p = 0; p < players; p++) {
+                for (const auto& [controller, index] : lights) {
+                    if (index == p) {
+                        SDL_GameControllerSetPlayerIndex(controller, p);
+                    }
+                }
+            }
+            if (state.light_ticks == 0) {
+                fprintf(stderr, "collection: player lights sent to %zu controllers (%zu playing)\n", lights.size(),
+                        order.size());
             }
         }
+        if (state.light_ticks >= 0) {
+            state.light_ticks = state.light_ticks >= 20 ? -1 : state.light_ticks + 1;
+        }
+        int slots = 0;
+        for (size_t i = 0; i < order.size() && i < players; i++) {
+            slots |= 1 << i;
+        }
+        connected_slots = slots;
 
         // What changed for whom, by controller (none on the first look).
         if (!state.first) {

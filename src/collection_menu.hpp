@@ -16,6 +16,11 @@
 // Up/Down (D-pad, left stick, arrow keys, W/S) move; A (or Enter, Space) picks; B, Star, Back or Escape is Continue.
 // A pick happens when its button is let go, so the press never reaches the game or the next menu.
 //
+// build-058: Restart and Quit Game first ask (confirm_text), Yes / No side by side, No highlighted; Left/Right or
+// Up/Down switch, B (Star, Back, Escape) is No, and No goes back to the list on that item. Under the items, the
+// controllers: "Player 1: Connected | Player 2: Disconnected | ...", white when connected and grey when not, from
+// collection_controllers::connected_slots (players 1-4 with a controller), repainted while open when it changes.
+//
 // How: an SDL event filter (SDL_SetEventFilter; RecompFrontend sets none on the desktop) sees each controller and key
 // event as SDL takes it in, before RecompFrontend's handler: it swallows the menu's buttons and, while the menu is up,
 // every controller and key event, and only records them; this header's thread does all of the interface's work (its
@@ -63,7 +68,7 @@ namespace collection_menu {
                                                         "Quit Game"};
 
     // What the filter records for the thread.
-    enum Command { None, Toggle, Up, Down, Pick, Close };
+    enum Command { None, Toggle, Up, Down, Left, Right, Pick, Close };
 
     inline std::atomic<bool> shown{false};          // the menu is up (set by the thread)
     inline std::atomic<bool> others_capturing{false};  // another menu takes input (the thread's last look)
@@ -74,6 +79,7 @@ namespace collection_menu {
     inline std::atomic<int> held_pick{0};
     inline std::atomic<int> held_close{0};
     inline std::atomic<int> stick_y{0};  // -1 up, 0 middle, 1 down: the left stick's last state
+    inline std::atomic<int> stick_x{0};  // -1 left, 0 middle, 1 right
 
     inline void push(Command c) {
         std::lock_guard lock(commands_lock);
@@ -106,6 +112,10 @@ namespace collection_menu {
                 push(Up);
             } else if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) {
                 push(Down);
+            } else if (b == SDL_CONTROLLER_BUTTON_DPAD_LEFT) {
+                push(Left);
+            } else if (b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
+                push(Right);
             } else if (b == SDL_CONTROLLER_BUTTON_A) {
                 held_pick = button_code(b);
             } else if (b == SDL_CONTROLLER_BUTTON_X || b == SDL_CONTROLLER_BUTTON_B || is_menu_button(b)) {
@@ -141,6 +151,15 @@ namespace collection_menu {
                         push(now < 0 ? Up : Down);
                     }
                 }
+            } else if (event->caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
+                int v = event->caxis.value;
+                int now = v < -16000 ? -1 : (v > 16000 ? 1 : (std::abs(v) < 8000 ? 0 : stick_x.load()));
+                if (now != stick_x.load()) {
+                    stick_x = now;
+                    if (now != 0) {
+                        push(now < 0 ? Left : Right);
+                    }
+                }
             }
             return 0;
         }
@@ -160,6 +179,10 @@ namespace collection_menu {
                 push(Up);
             } else if (s == SDL_SCANCODE_DOWN || s == SDL_SCANCODE_S || s == SDL_SCANCODE_KP_2) {
                 push(Down);
+            } else if (s == SDL_SCANCODE_LEFT || s == SDL_SCANCODE_A || s == SDL_SCANCODE_KP_4) {
+                push(Left);
+            } else if (s == SDL_SCANCODE_RIGHT || s == SDL_SCANCODE_D || s == SDL_SCANCODE_KP_6) {
+                push(Right);
             } else if (event->key.repeat) {
             } else if (s == SDL_SCANCODE_RETURN || s == SDL_SCANCODE_KP_ENTER || s == SDL_SCANCODE_SPACE) {
                 held_pick = key_code(s);
@@ -187,12 +210,47 @@ namespace collection_menu {
         }
     }
 
+    // The question asked before Restart and Quit Game (build-058), each a Yes/No, No highlighted first.
+    inline const char* confirm_text(int item) {
+        return item == Restart
+                   ? "Would you like to Restart the game? You will return to the Mushroom Village and all unsaved "
+                     "progress will be lost."
+                   : "Would you like to Quit the game? Any unsaved progress will be lost.";
+    }
+
     struct Menu {
         recompui::ContextId context = recompui::ContextId::null();
+        recompui::Element* list = nullptr;      // the five items
         recompui::Element* rows[item_count] = {};
         recompui::Label* labels[item_count] = {};
+        recompui::Element* confirm = nullptr;   // the question and its Yes / No
+        recompui::Label* question = nullptr;
+        recompui::Element* answer_rows[2] = {};
+        recompui::Label* answer_labels[2] = {};
+        recompui::Label* status[4] = {};       // Player 1-4: Connected / Disconnected
         int selected = Continue;
+        int confirming = -1;  // the item being confirmed (Restart, Quit), -1 none
+        int answer = 1;       // 0 Yes, 1 No
+        int slots = -1;       // the status line's players, as last painted
         bool restart_available = true;
+
+        static void style_row(recompui::Element* row) {
+            using namespace recompui;
+            row->set_padding_top(12.0f);
+            row->set_padding_bottom(12.0f);
+            row->set_padding_left(28.0f);
+            row->set_padding_right(28.0f);
+            row->set_border_radius(12.0f);
+            row->set_border_width(2.0f);
+            row->set_text_align(TextAlign::Center);
+        }
+
+        static void paint_row(recompui::Element* row, recompui::Label* label, bool on, bool dim) {
+            using namespace recompui;
+            row->set_background_color(on ? theme::color::PrimaryA50 : theme::color::Background1, on ? 255 : 0);
+            row->set_border_color(on ? theme::color::Primary : theme::color::Background1, on ? 255 : 0);
+            label->set_color(dim ? theme::color::TextInactive : (on ? theme::color::TextActive : theme::color::Text));
+        }
 
         void make() {
             using namespace recompui;
@@ -215,24 +273,62 @@ namespace collection_menu {
             box->set_min_width(420.0f);
             box->set_display(Display::Flex);
             box->set_flex_direction(FlexDirection::Column);
-            box->set_align_items(AlignItems::Stretch);
+            box->set_align_items(AlignItems::Center);
             box->set_padding(20.0f);
-            box->set_gap(6.0f);
+            box->set_gap(14.0f);
             box->set_border_radius(18.0f);
             box->set_border_width(2.0f);
             box->set_border_color(theme::color::Primary);
             box->set_background_color(theme::color::Background1, 240);
+
+            list = context.create_element<Element>(box);
+            list->set_display(Display::Flex);
+            list->set_flex_direction(FlexDirection::Column);
+            list->set_align_items(AlignItems::Stretch);
+            list->set_gap(6.0f);
+            list->set_min_width(380.0f);
             for (int i = 0; i < item_count; i++) {
-                Element* row = context.create_element<Element>(box);
-                row->set_padding_top(12.0f);
-                row->set_padding_bottom(12.0f);
-                row->set_padding_left(28.0f);
-                row->set_padding_right(28.0f);
-                row->set_border_radius(12.0f);
-                row->set_border_width(2.0f);
-                row->set_text_align(TextAlign::Center);
+                Element* row = context.create_element<Element>(list);
+                style_row(row);
                 rows[i] = row;
                 labels[i] = context.create_element<Label>(row, item_names[i], LabelStyle::Large);
+            }
+
+            confirm = context.create_element<Element>(box);
+            confirm->set_display(Display::None);
+            confirm->set_flex_direction(FlexDirection::Column);
+            confirm->set_align_items(AlignItems::Center);
+            confirm->set_gap(18.0f);
+            confirm->set_max_width(640.0f);
+            confirm->set_padding_top(8.0f);
+            question = context.create_element<Label>(confirm, "", LabelStyle::Normal);
+            question->set_text_align(TextAlign::Center);
+            question->set_white_space(WhiteSpace::Normal);
+            Element* answers = context.create_element<Element>(confirm);
+            answers->set_display(Display::Flex);
+            answers->set_flex_direction(FlexDirection::Row);
+            answers->set_gap(24.0f);
+            const char* answer_names[2] = {"Yes", "No"};
+            for (int i = 0; i < 2; i++) {
+                Element* row = context.create_element<Element>(answers);
+                style_row(row);
+                row->set_min_width(140.0f);
+                answer_rows[i] = row;
+                answer_labels[i] = context.create_element<Label>(row, answer_names[i], LabelStyle::Large);
+            }
+
+            // The controllers: "Player 1: Connected | Player 2: Disconnected | ...", grey while disconnected.
+            Element* line = context.create_element<Element>(box);
+            line->set_display(Display::Flex);
+            line->set_flex_direction(FlexDirection::Row);
+            line->set_align_items(AlignItems::Center);
+            line->set_gap(10.0f);
+            for (int p = 0; p < 4; p++) {
+                if (p > 0) {
+                    Label* bar = context.create_element<Label>(line, "|", LabelStyle::Small);
+                    bar->set_color(theme::color::TextDim);
+                }
+                status[p] = context.create_element<Label>(line, "", LabelStyle::Small);
             }
             paint();
             context.close();
@@ -240,23 +336,55 @@ namespace collection_menu {
             context.set_captures_mouse(false);
         }
 
-        // The highlighted row filled, the others plain; Restart greyed where there is none. Context open.
+        // Everything as it stands now. Context open.
         void paint() {
             using namespace recompui;
-            for (int i = 0; i < item_count; i++) {
-                bool on = i == selected;
-                rows[i]->set_background_color(on ? theme::color::PrimaryA50 : theme::color::Background1, on ? 255 : 0);
-                rows[i]->set_border_color(on ? theme::color::Primary : theme::color::Background1, on ? 255 : 0);
-                bool dim = i == Restart && !restart_available;
-                labels[i]->set_color(dim ? theme::color::TextInactive : (on ? theme::color::TextActive : theme::color::Text));
+            bool asking = confirming >= 0;
+            list->set_display(asking ? Display::None : Display::Flex);
+            confirm->set_display(asking ? Display::Flex : Display::None);
+            if (asking) {
+                question->set_text(confirm_text(confirming));
+                for (int i = 0; i < 2; i++) {
+                    paint_row(answer_rows[i], answer_labels[i], i == answer, false);
+                }
+            } else {
+                for (int i = 0; i < item_count; i++) {
+                    paint_row(rows[i], labels[i], i == selected, i == Restart && !restart_available);
+                }
             }
+            int now = collection_controllers::connected_slots.load();
+            if (now != slots) {
+                slots = now;
+                for (int p = 0; p < 4; p++) {
+                    bool on = (now >> p) & 1;
+                    status[p]->set_text("Player " + std::to_string(p + 1) + (on ? ": Connected" : ": Disconnected"));
+                    status[p]->set_color(on ? theme::color::Text : theme::color::TextInactive);
+                }
+            }
+        }
+
+        void repaint() {
+            context.open();
+            paint();
+            context.close();
         }
 
         void select(int i) {
             selected = i;
-            context.open();
-            paint();
-            context.close();
+            repaint();
+        }
+
+        void ask(int item) {
+            confirming = item;
+            answer = 1;
+            repaint();
+        }
+
+        // Back from the question to the list, on its item.
+        void unask() {
+            int item = confirming;
+            confirming = -1;
+            select(item);
         }
 
         void show(int item) {
@@ -264,6 +392,8 @@ namespace collection_menu {
             held_pick = 0;
             held_close = 0;
             stick_y = 0;
+            stick_x = 0;
+            confirming = -1;
             select(item);
             recompui::show_context(context, "");
             shown = true;
@@ -342,6 +472,41 @@ namespace collection_menu {
                     }
                     continue;
                 }
+                if (menu.confirming >= 0) {
+                    // The question: Left/Right (or Up/Down) between Yes and No; B, Star, Back or Escape is No.
+                    switch (c) {
+                    case Up:
+                    case Down:
+                    case Left:
+                    case Right:
+                        menu.answer = 1 - menu.answer;
+                        menu.repaint();
+                        break;
+                    case Close:
+                    case Toggle:
+                        menu.unask();
+                        break;
+                    case Pick:
+                        if (menu.answer == 1) {
+                            menu.unask();
+                        } else if (menu.confirming == Restart) {
+                            menu.hide();
+                            if (!restart()()) {
+                                menu.show(Restart);
+                            }
+                        } else {
+                            menu.hide();
+                            if (before_quit()) {
+                                before_quit()();
+                            }
+                            ultramodern::quit();
+                        }
+                        break;
+                    default:
+                        break;
+                    }
+                    continue;
+                }
                 switch (c) {
                 case Up:
                     menu.select((menu.selected + item_count - 1) % item_count);
@@ -360,10 +525,7 @@ namespace collection_menu {
                         break;
                     case Restart:
                         if (menu.restart_available) {
-                            menu.hide();
-                            if (!restart()()) {
-                                menu.show(Restart);
-                            }
+                            menu.ask(Restart);
                         }
                         break;
                     case Assign:
@@ -377,11 +539,7 @@ namespace collection_menu {
                         open_settings();
                         break;
                     case Quit:
-                        menu.hide();
-                        if (before_quit()) {
-                            before_quit()();
-                        }
-                        ultramodern::quit();
+                        menu.ask(Quit);
                         break;
                     }
                     break;
@@ -391,6 +549,10 @@ namespace collection_menu {
                 if (away_from >= 0) {
                     break;
                 }
+            }
+            // A controller connected or disconnected while the menu is up: its status line follows.
+            if (shown.load() && collection_controllers::connected_slots.load() != menu.slots) {
+                menu.repaint();
             }
         }
     }
