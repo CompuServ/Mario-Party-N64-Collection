@@ -321,6 +321,7 @@ static bool hand_back(int32_t kind, int32_t stars, int32_t coins, bool boot = tr
     // Mario Party 1 reads the settings as it starts: any change made here goes back first.
     settings_to_master();
     // The window mode kept for Mario Party 1, and the launcher's black backdrop up (collection_window.hpp).
+    collection_controllers::save_for_handover();
     collection_window::before_handover();
     if (!start_exe(mp1, boot)) {
         fields["state"] = "out";

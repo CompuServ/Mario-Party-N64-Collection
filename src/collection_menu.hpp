@@ -44,6 +44,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <vector>
 #include <mutex>
 #include <string>
@@ -54,6 +55,7 @@
 #include "recompui/recompui.h"
 #include "recompui/config.h"
 #include "recompinput/players.h"
+#include "recompinput/input_binding.h"
 #include "core/ui_context.h"
 #include "elements/ui_element.h"
 #include "elements/ui_label.h"
@@ -82,7 +84,7 @@ namespace collection_menu {
                                                         "Quit Game"};
 
     // What the filter records for the thread.
-    enum Command { None, Toggle, Up, Down, Left, Right, Pick, Close, CloseAssign };
+    enum Command { None, Toggle, Up, Down, Left, Right, Pick, Close, CloseAssign, AskQuit };
 
     inline std::atomic<bool> shown{false};          // the menu is up (set by the thread)
     inline std::atomic<bool> others_capturing{false};  // another menu takes input (the thread's last look)
@@ -94,8 +96,6 @@ namespace collection_menu {
     // The button or key whose release picks or closes (0 none); set at its press.
     inline std::atomic<int> held_pick{0};
     inline std::atomic<int> held_close{0};
-    inline std::atomic<int> stick_y{0};  // -1 up, 0 middle, 1 down: the left stick's last state
-    inline std::atomic<int> stick_x{0};  // -1 left, 0 middle, 1 right
 
     inline void push(Command c) {
         std::lock_guard lock(commands_lock);
@@ -110,12 +110,67 @@ namespace collection_menu {
     inline int key_code(SDL_Scancode s) { return 0x10000 + (int)s; }
     inline int button_code(Uint8 b) { return 1 + (int)b; }
 
+    // Each pad's own B (build-060): the east button (an Xbox pad's B, a PlayStation pad's circle, an NSO N64
+    // controller's B), but the 8BitDo 64's west one (its B, collection_controllers' mapping). Before, any pad's west or
+    // east button closed the menus: on an NSO N64 controller the west is a C button, a phantom B.
+    inline Uint8 b_button(SDL_JoystickID which) {
+        SDL_GameController* controller = SDL_GameControllerFromInstanceID(which);
+        if (controller != nullptr && SDL_GameControllerGetVendor(controller) == 0x2dc8 &&
+            SDL_GameControllerGetProduct(controller) == 0x3019) {
+            return SDL_CONTROLLER_BUTTON_X;
+        }
+        return SDL_CONTROLLER_BUTTON_B;
+    }
+
+    // Each pad's left stick, as -1 / 0 / 1 per axis (build-060). One state shared by all the pads let an idle pad's
+    // small stick movements reset it while another's stick was held, and each reset gave another move: the phantom
+    // stick inputs. Kept for every pad all the time, so it is right whenever a menu opens.
+    struct Stick {
+        int x = 0;
+        int y = 0;
+    };
+    inline std::mutex sticks_lock;
+    inline std::map<SDL_JoystickID, Stick> sticks;
+
+    // The axis's new state from its value: pushed past 17000 (just over RecompFrontend's half), back under 4000 (under
+    // its 0.15); between, it stays as it was.
+    inline int stick_state(int value, int was) {
+        if (value < -17000) {
+            return -1;
+        }
+        if (value > 17000) {
+            return 1;
+        }
+        return std::abs(value) < 4000 ? 0 : was;
+    }
+
+    // Set at a window close that is asking first, so the SDL_QUIT SDL sends after it is held back too.
+    inline std::atomic<bool> closing{false};
+
     inline int SDLCALL filter(void*, SDL_Event* event) {
         bool open = shown.load();
+        // RecompFrontend's own menus are up (Settings, the launcher screen) and nothing is being bound or assigned:
+        // its sticks and B are made clean there (below).
+        bool their_menu = !open && others_capturing.load() && !assign_waiting.load() &&
+                          !recompinput::binding::is_binding() && !recompinput::playerassignment::is_active();
         switch (event->type) {
+        case SDL_WINDOWEVENT:
+            // The window's close button, Alt+F4, the taskbar's Close window: the collection menu's Quit Game question
+            // (build-060), as the menu's own Quit Game asks. Before the game has started, closing just quits.
+            if (event->window.event == SDL_WINDOWEVENT_CLOSE && ultramodern::is_game_started()) {
+                closing = true;
+                push(AskQuit);
+                return 0;
+            }
+            return 1;
+        case SDL_QUIT:
+            // SDL quits once the last window closes; that one waits for the answer. A quit from elsewhere (the system
+            // shutting down, SIGTERM) still quits.
+            return closing.exchange(false) ? 0 : 1;
         case SDL_CONTROLLERBUTTONDOWN: {
             Uint8 b = event->cbutton.button;
-            if (!open && assign_waiting.load() && (b == SDL_CONTROLLER_BUTTON_X || is_menu_button(b))) {
+            Uint8 own_b = b_button(event->cbutton.which);
+            if (!open && assign_waiting.load() && (b == own_b || is_menu_button(b))) {
                 held_assign_close = button_code(b);
                 return 0;
             }
@@ -125,6 +180,16 @@ namespace collection_menu {
                     held_pick = 0;
                     push(Toggle);
                     return 0;
+                }
+                if (their_menu) {
+                    // RecompFrontend's menus read Back from the west button (an Xbox pad's X), for every pad: each
+                    // pad's own B is made that, and a west button that isn't a pad's B (an NSO N64 controller's C)
+                    // does nothing there.
+                    if (b == own_b) {
+                        event->cbutton.button = SDL_CONTROLLER_BUTTON_X;
+                    } else if (b == SDL_CONTROLLER_BUTTON_X) {
+                        return 0;
+                    }
                 }
                 return 1;
             }
@@ -138,22 +203,30 @@ namespace collection_menu {
                 push(Right);
             } else if (b == SDL_CONTROLLER_BUTTON_A) {
                 held_pick = button_code(b);
-            } else if (b == SDL_CONTROLLER_BUTTON_X || b == SDL_CONTROLLER_BUTTON_B || is_menu_button(b)) {
-                // X is the N64 B (west); B is the east button (also a C button), here closing as most pads' B does.
+            } else if (b == own_b || is_menu_button(b)) {
                 held_close = button_code(b);
             }
             return 0;
         }
         case SDL_CONTROLLERBUTTONUP: {
-            if (!open && held_assign_close.load() == button_code(event->cbutton.button)) {
+            Uint8 b = event->cbutton.button;
+            if (!open && held_assign_close.load() == button_code(b)) {
                 held_assign_close = 0;
                 push(CloseAssign);
                 return 0;
             }
             if (!open) {
+                if (their_menu) {
+                    Uint8 own_b = b_button(event->cbutton.which);
+                    if (b == own_b) {
+                        event->cbutton.button = SDL_CONTROLLER_BUTTON_X;
+                    } else if (b == SDL_CONTROLLER_BUTTON_X) {
+                        return 0;
+                    }
+                }
                 return 1;
             }
-            int code = button_code(event->cbutton.button);
+            int code = button_code(b);
             if (code == held_pick) {
                 held_pick = 0;
                 push(Pick);
@@ -164,29 +237,41 @@ namespace collection_menu {
             return 0;
         }
         case SDL_CONTROLLERAXISMOTION: {
-            if (!open) {
-                return 1;
+            Uint8 axis = event->caxis.axis;
+            if (axis != SDL_CONTROLLER_AXIS_LEFTX && axis != SDL_CONTROLLER_AXIS_LEFTY) {
+                return open ? 0 : 1;
             }
-            if (event->caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
-                int v = event->caxis.value;
-                int now = v < -16000 ? -1 : (v > 16000 ? 1 : (std::abs(v) < 8000 ? 0 : stick_y.load()));
-                if (now != stick_y.load()) {
-                    stick_y = now;
-                    if (now != 0) {
+            int was;
+            int now;
+            {
+                std::lock_guard lock(sticks_lock);
+                int& state = axis == SDL_CONTROLLER_AXIS_LEFTY ? sticks[event->caxis.which].y
+                                                                : sticks[event->caxis.which].x;
+                was = state;
+                now = stick_state(event->caxis.value, was);
+                state = now;
+            }
+            if (open) {
+                if (now != was && now != 0) {
+                    if (axis == SDL_CONTROLLER_AXIS_LEFTY) {
                         push(now < 0 ? Up : Down);
-                    }
-                }
-            } else if (event->caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
-                int v = event->caxis.value;
-                int now = v < -16000 ? -1 : (v > 16000 ? 1 : (std::abs(v) < 8000 ? 0 : stick_x.load()));
-                if (now != stick_x.load()) {
-                    stick_x = now;
-                    if (now != 0) {
+                    } else {
                         push(now < 0 ? Left : Right);
                     }
                 }
+                return 0;
             }
-            return 0;
+            if (their_menu) {
+                // Only a pad's own stick going out or coming back reaches RecompFrontend's menus (its one stick state
+                // for all pads had the same phantom moves), and back is a clean middle.
+                if (now == was) {
+                    return 0;
+                }
+                if (now == 0) {
+                    event->caxis.value = 0;
+                }
+            }
+            return 1;
         }
         case SDL_KEYDOWN: {
             SDL_Scancode s = event->key.keysym.scancode;
@@ -318,11 +403,15 @@ namespace collection_menu {
     }
 
     // The controllers' line (build-059: a window of its own at the bottom, shown with the menu, its questions and
-    // Assign Controllers, not with Settings): "Player 1: Connected | Player 2: Disconnected | ...", white or grey.
+    // Assign Controllers, not with Settings): "Player 1: Connected | Player 2: Disconnected | ...", white or grey, and
+    // under each (build-060) its controller's name as the controller gives it ("Xbox Series X Controller", "PS5
+    // Controller"), the last one's for a slot whose controller has gone, "No Controller" for one never filled.
     struct Status {
         recompui::ContextId context = recompui::ContextId::null();
         recompui::Label* labels[4] = {};
+        recompui::Label* names[4] = {};
         int slots = -1;
+        std::string shown_names[4];
         bool visible = false;
 
         void make() {
@@ -352,7 +441,13 @@ namespace collection_menu {
                     Label* bar = context.create_element<Label>(box, "|", LabelStyle::Small);
                     bar->set_color(theme::color::TextDim);
                 }
-                labels[p] = context.create_element<Label>(box, "", LabelStyle::Small);
+                Element* player = context.create_element<Element>(box);
+                player->set_display(Display::Flex);
+                player->set_flex_direction(FlexDirection::Column);
+                player->set_align_items(AlignItems::Center);
+                player->set_min_width(200.0f);
+                labels[p] = context.create_element<Label>(player, "", LabelStyle::Small);
+                names[p] = context.create_element<Label>(player, "", LabelStyle::Annotation);
             }
             paint();
             context.close();
@@ -360,17 +455,32 @@ namespace collection_menu {
             context.set_captures_mouse(false);
         }
 
+        bool stale() const {
+            if (collection_controllers::connected_slots.load() != slots) {
+                return true;
+            }
+            for (int p = 0; p < 4; p++) {
+                if (collection_controllers::slot_name(p) != shown_names[p]) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         void paint() {
             using namespace recompui;
-            int now = collection_controllers::connected_slots.load();
-            if (now == slots) {
+            if (!stale()) {
                 return;
             }
+            int now = collection_controllers::connected_slots.load();
             slots = now;
             for (int p = 0; p < 4; p++) {
                 bool on = (now >> p) & 1;
+                shown_names[p] = collection_controllers::slot_name(p);
                 labels[p]->set_text("Player " + std::to_string(p + 1) + (on ? ": Connected" : ": Disconnected"));
                 labels[p]->set_color(on ? theme::color::Text : theme::color::TextInactive);
+                names[p]->set_text(shown_names[p].empty() ? std::string("No Controller") : shown_names[p]);
+                names[p]->set_color(on ? theme::color::TextDim : theme::color::TextInactive);
             }
         }
 
@@ -384,7 +494,7 @@ namespace collection_menu {
                     recompui::hide_context(context);
                 }
             }
-            if (visible && collection_controllers::connected_slots.load() != slots) {
+            if (visible && stale()) {
                 context.open();
                 paint();
                 context.close();
@@ -409,6 +519,7 @@ namespace collection_menu {
         int selected = Continue;
         int confirming = -1;  // the item being confirmed (Restart, Quit), -1 none
         int answer = 1;       // 0 Yes, 1 No
+        bool from_close = false;  // the question came from closing the window: No goes straight back to the game
         bool restart_available = true;
 
         static void style_row(recompui::Element* row) {
@@ -583,9 +694,8 @@ namespace collection_menu {
             restart_available = restart() && (!can_restart() || can_restart()());
             held_pick = 0;
             held_close = 0;
-            stick_y = 0;
-            stick_x = 0;
             confirming = -1;
+            from_close = false;
             selected = item;
             context.open();
             paint();
@@ -611,11 +721,14 @@ namespace collection_menu {
     };
 
     // Assign Controllers closed as its own Back does; RecompFrontend closes it at the next SDL event it reads, so one
-    // (a user event nothing else uses) is sent at once.
+    // is sent at once: an event type of the collection's own (build-060; SDL_USEREVENT, used before, is RecompFrontend's
+    // "wait for the stick to come back" when its code is 0, the left stick's X, so the stick's next move left or right
+    // in its menus could go unread).
     inline void close_assign() {
+        static const Uint32 nudge_type = SDL_RegisterEvents(1);
         recompinput::playerassignment::stop_and_close_modal();
         SDL_Event nudge{};
-        nudge.type = SDL_USEREVENT;
+        nudge.type = nudge_type != (Uint32)-1 ? nudge_type : SDL_USEREVENT + 1;
         SDL_PushEvent(&nudge);
     }
 
@@ -628,6 +741,13 @@ namespace collection_menu {
             config.close();
         } catch (...) {
         }
+    }
+
+    inline void close_settings() {
+        recompui::ContextId config = recompui::config::get_config_context_id();
+        config.open();
+        recompui::config::close();
+        config.close();
     }
 
     inline void open_settings() {
@@ -673,12 +793,35 @@ namespace collection_menu {
                 std::lock_guard lock(commands_lock);
                 now.swap(commands);
             }
+            // The window closed (its close button, Alt+F4): Settings or Assign Controllers closed, then the menu up on
+            // Quit Game's question.
+            auto ask_on_close = [&]() {
+                if (config_shown) {
+                    close_settings();
+                }
+                if (assign_shown) {
+                    close_assign();
+                }
+                away_from = -1;
+                if (!shown.load()) {
+                    menu.show(Quit);
+                    menu.from_close = true;
+                }
+                menu.ask(Quit);
+            };
             if (away_from >= 0) {
                 for (Command c : now) {
                     // B in Assign Controllers (before Reassign): back to the menu.
                     if (c == CloseAssign && assign_waiting.load()) {
                         close_assign();
                     }
+                    if (c == AskQuit) {
+                        ask_on_close();
+                        break;
+                    }
+                }
+                if (away_from < 0) {
+                    continue;
                 }
                 if (!config_shown && !assign_shown && !recompinput::playerassignment::is_active()) {
                     int item = away_from;
@@ -688,6 +831,12 @@ namespace collection_menu {
                 continue;
             }
             for (Command c : now) {
+                if (c == AskQuit) {
+                    if (!(menu.confirming == Quit && shown.load())) {
+                        ask_on_close();
+                    }
+                    continue;
+                }
                 if (c == CloseAssign) {
                     // Assign Controllers opened some other way (the Controls tab): B closes it.
                     if (assign_waiting.load()) {
@@ -713,10 +862,16 @@ namespace collection_menu {
                         break;
                     case Close:
                     case Toggle:
-                        menu.unask();
+                        if (menu.from_close) {
+                            menu.hide();
+                        } else {
+                            menu.unask();
+                        }
                         break;
                     case Pick:
-                        if (menu.answer == 1) {
+                        if (menu.answer == 1 && menu.from_close) {
+                            menu.hide();  // closing the window answered No: straight back to the game
+                        } else if (menu.answer == 1) {
                             menu.unask();
                         } else if (menu.confirming == Restart) {
                             menu.hide();

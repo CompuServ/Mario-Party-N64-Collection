@@ -129,6 +129,7 @@ static bool restart_to_village() {
     if (!write_fields(handoff, fields)) {
         return false;
     }
+    collection_controllers::save_for_handover();
     collection_window::before_handover();
     if (!start_exe(exe_path)) {
         std::error_code ec;
@@ -182,6 +183,7 @@ extern "C" void recomp_collection_launch(uint8_t* rdram, recomp_context* ctx) {
         return;
     }
     // The window mode kept for the next game, and the launcher's black backdrop up (collection_window.hpp; Windows).
+    collection_controllers::save_for_handover();
     collection_window::before_handover();
     if (!start_exe(target)) {
         std::error_code ec;

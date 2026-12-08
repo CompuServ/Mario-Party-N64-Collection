@@ -4,6 +4,14 @@ Mario Party N64 Collection joins the recompilations of Mario Party 1, 2 and 3 in
 
 Every test version is a numbered build (build-001, build-002, and so on). A star (★) marks a milestone build. An alpha is a build that was released to testers; its alpha number is shown in brackets. Newest builds are first. This list covers what a player would notice. `BUILDS.md` has the technical detail for each build.
 
+## build-060
+
+- Controllers work like on a console. Each controller you turn on takes the next free player number and keeps it. If one is switched off or its battery dies, only that player shows as Disconnected; nobody else changes number, and the player lights stay as they are. Turn it back on and it is that player again. A new controller fills the first empty player.
+- The player order is kept when you go from Mario Party 1 to 2 or 3 and back. A new launch starts fresh, in the order the controllers are found. Assign Controllers still lets you set the order by hand.
+- Closing the window (its close button or Alt+F4) now asks the same "Would you like to Quit the game?" question as Quit Game in the menu. No takes you back to the game.
+- The controller status at the bottom of the menu shows each controller's name under its player (for example "Xbox Series X Controller" or "PS5 Controller").
+- Fixed the menus' random inputs: phantom stick moves when several controllers are connected, and the C buttons of a Nintendo 64 controller acting as B. Each controller's own B now goes back, including out of Settings.
+
 ## build-059
 
 - The controller menu shows the Mario Party N64 Collection logo above it, fading in and out (a quarter of a second) as the menu opens and closes, and back in when you return from Settings or Assign Controllers.

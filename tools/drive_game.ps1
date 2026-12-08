@@ -6,7 +6,7 @@ Space = A, LShift = B, Q = Z, E = L, R = R, WASD = stick).
   drive_game.ps1 -Exe <path> -Steps "wait:15","key:Enter","wait:2","shot:title.png",... -OutDir <folder> [-Keep]
 
 Steps: wait:<seconds>, key:<Enter|Space|LShift|E|R|Q|W|A|S|D|Up|Down|Left|Right|F11|F1-F4|F15|Escape|Backspace|Tab|PageUp|PageDown>[:<hold seconds>],
-keys:<key>+<key>:<hold seconds> (held together), shot:<file.png>. The game is closed at the end unless -Keep.
+keys:<key>+<key>:<hold seconds> (held together, e.g. keys:LAlt+F4:0.2), close (the window's close button), shot:<file.png>. The game is closed at the end unless -Keep.
 #>
 param(
     [Parameter(Mandatory)] [string]$Exe,
@@ -32,7 +32,7 @@ public class GameWin {
 "@
 [GameWin]::SetProcessDPIAware() | Out-Null
 $vk = @{ Enter = 0x0D; Space = 0x20; LShift = 0xA0; E = 0x45; R = 0x52; Q = 0x51; W = 0x57; A = 0x41; S = 0x53; D = 0x44;
-         Up = 0x26; Down = 0x28; Left = 0x25; Right = 0x27; F11 = 0x7A; F1 = 0x70; F2 = 0x71; F3 = 0x72; F4 = 0x73; Escape = 0x1B; Tab = 0x09; PageDown = 0x22; PageUp = 0x21; F15 = 0x7E; Backspace = 0x08 }
+         Up = 0x26; Down = 0x28; Left = 0x25; Right = 0x27; F11 = 0x7A; F1 = 0x70; F2 = 0x71; F3 = 0x72; F4 = 0x73; Escape = 0x1B; Tab = 0x09; PageDown = 0x22; PageUp = 0x21; F15 = 0x7E; Backspace = 0x08; LAlt = 0xA4 }
 New-Item -ItemType Directory $OutDir -Force | Out-Null
 $exePath = (Resolve-Path $Exe).Path
 if ($WorkDir -eq "") { $WorkDir = Split-Path $exePath }
@@ -69,6 +69,7 @@ foreach ($step in $Steps) {
         'key' { $hold = if ($parts.Count -gt 2) { [double]$parts[2] } else { 0.15 }; Send-Keys @($parts[1]) $hold }
         'keys' { Send-Keys ($parts[1].Split('+')) ([double]$parts[2]) }
         'shot' { Save-Shot $parts[1] }
+        'close' { $proc.CloseMainWindow() | Out-Null; "close sent" }
     }
 }
 $proc.Refresh()

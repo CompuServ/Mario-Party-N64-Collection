@@ -1,29 +1,27 @@
 // Mario Party N64 Collection: controllers as on a console, in all three games (included by each game's collection source,
 // collection_mp1.cpp and collection_game.cpp; its thread starts with the program).
 //
-// - Players assigned by themselves. Every controller ever seen is kept in a ranked list, players.txt in the
-//   collection's folder (beside handoff.txt), which every game and every launch shares. The players are the first four
-//   of that list that are connected, in its order: a new controller joins at the list's end, so it becomes the next
-//   free player (or waits, with four already playing); one that goes leaves its slot and those after it move up one;
-//   back, it takes its slot again and they move down. A fifth controller and more are kept in the list too and play
-//   whenever fewer than four ahead of them are connected. Players assigned by hand (Controls > Assign Players) move
-//   those controllers to the list's front in their order. So nobody needs the Controls page, and the order carries from
-//   Mario Party 1 to 2 or 3 and back, and to the next launch.
+// - Players assigned by themselves, as on a console (build-060): each controller that connects takes the first free
+//   player slot and keeps it. One that goes (a flat battery, its mode switched) leaves its slot empty, "Player N
+//   Disconnected", and nobody moves up; back, it takes its slot again, and a new controller fills the first empty slot.
+//   A fifth waits for a free slot. The order lasts while the collection runs: players.txt in the collection's folder
+//   carries it from one game to the next (Mario Party 1 to 2 or 3 and back), and a fresh launch takes the controllers
+//   in the order they are found. Players assigned by hand (Assign Controllers) set the slots to their order.
 // - Only game controllers: SDL's joysticks without a controller mapping (flight-sim sticks, wheels) never play. A pad
 //   connected both by Bluetooth and by its cable is listed twice by SDL; the wired copy (no Bluetooth in its path, the
 //   same vendor and product as a connected Bluetooth pad) is left out, so it takes one slot.
-// - The popup: "Player N Controller Connected", "Player N Controller Disconnected", or "Player N Controller Is Now
-//   Player M" when one moves, in a small window at the top that fades in, stays 3 seconds and fades out, one at a time.
-//   It is its own RecompFrontend context (as a mod's overlay is made), which never takes input or the mouse.
+// - The popup: "Player N Controller Connected" or "Player N Controller Disconnected", in a small window at the top
+//   that fades in, stays 3 seconds and fades out, one at a time. It is its own RecompFrontend context (as a mod's overlay is made), which never takes input or the mouse.
 // - Mappings for pads SDL knows only as joysticks (the 8BitDo 64), given to SDL before it starts (its hint), and a
 //   game controller RecompFrontend still hasn't opened announced to it as connected.
-// - Player lights: each controller told its player number through SDL (its player LEDs where SDL drives the pad).
+// - Player lights: each controller told its slot through SDL (its player LEDs where SDL drives the pad).
 // - One controller database: the three games' recompcontrollerdb.txt merged and shared as each game starts
 //   (share_database).
 //
 // RecompFrontend has no call that puts a controller in a slot, so assignment is done through its own: assignment
 // started, a button press for each controller in turn (as Assign Players reads them), then confirmed. With no
 // controller connected, an empty assignment returns it to single-player mode (the keyboard and any pad play player 1).
+// A controller back in its slot is set in place (put), so the players around it stay where they are.
 #pragma once
 
 #include <algorithm>
@@ -32,6 +30,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <deque>
 #include <filesystem>
@@ -48,6 +47,7 @@
 #include "recompui/config.h"
 #include "recompinput/input_state.h"
 #include "recompinput/players.h"
+#include "recompinput/profiles.h"
 #include "core/ui_context.h"
 #include "elements/ui_element.h"
 #include "elements/ui_label.h"
@@ -56,7 +56,6 @@
 
 namespace collection_controllers {
     constexpr int players = 4;
-    constexpr size_t list_max = 32;
     constexpr auto poll = std::chrono::milliseconds(100);
     constexpr auto fade = std::chrono::milliseconds(300);
     constexpr auto hold = std::chrono::milliseconds(3000);
@@ -246,7 +245,7 @@ namespace collection_controllers {
 
     // ---- The controllers connected ----
     struct Pad {
-        std::string key;   // its identity in players.txt
+        std::string key;   // its identity (players.txt between games)
         std::string name;
         SDL_GameController* controller;
     };
@@ -302,53 +301,6 @@ namespace collection_controllers {
         return pads;
     }
 
-    // ---- players.txt: every controller seen, best first ----
-    inline std::vector<std::string> ranked;
-
-    inline std::filesystem::path list_path() {
-        std::filesystem::path folder = collection_platform::collection_folder();
-        return folder.empty() ? std::filesystem::path() : folder / "players.txt";
-    }
-
-    inline void load_list() {
-        ranked.clear();
-        std::ifstream in(list_path());
-        std::string line;
-        while (std::getline(in, line)) {
-            size_t tab = line.find('\t');
-            std::string key = line.substr(0, tab);
-            if (!key.empty() && key[0] != '#' && ranked.size() < list_max) {
-                ranked.push_back(key);
-            }
-        }
-    }
-
-    inline void save_list(const std::vector<Pad>& pads) {
-        std::filesystem::path path = list_path();
-        if (path.empty()) {
-            return;
-        }
-        std::error_code error;
-        std::filesystem::create_directories(path.parent_path(), error);
-        std::ofstream out(path, std::ios::trunc);
-        out << "# Mario Party N64 Collection: controllers in player order, the first four connected play (one a line:"
-               " its device, a tab, its name).\n";
-        for (const std::string& key : ranked) {
-            std::string name;
-            for (const Pad& pad : pads) {
-                if (pad.key == key) {
-                    name = pad.name;
-                }
-            }
-            out << key << '\t' << name << '\n';
-        }
-    }
-
-    inline int rank_of(const std::string& key) {
-        auto it = std::find(ranked.begin(), ranked.end(), key);
-        return it == ranked.end() ? -1 : int(it - ranked.begin());
-    }
-
     // ---- RecompFrontend's players ----
     inline std::vector<SDL_GameController*> current_players() {
         std::vector<SDL_GameController*> out;
@@ -371,6 +323,14 @@ namespace collection_controllers {
         playerassignment::start();
         for (SDL_GameController* controller : order) {
             SDL_Event press{};
+            if (controller == nullptr) {
+                // An empty slot between players: the keyboard holds it (assignment takes the keyboard once).
+                press.type = SDL_KEYDOWN;
+                press.key.keysym.scancode = SDL_SCANCODE_F13;
+                press.key.state = SDL_PRESSED;
+                playerassignment::process_sdl_event(&press);
+                continue;
+            }
             press.type = SDL_CONTROLLERBUTTONDOWN;
             press.cbutton.which = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller));
             press.cbutton.button = SDL_CONTROLLER_BUTTON_A;
@@ -378,6 +338,26 @@ namespace collection_controllers {
             playerassignment::process_sdl_event(&press);
         }
         playerassignment::commit_player_assignment();
+    }
+
+    // A player's controller set in place (build-060), the others untouched: a slot's controller back while a slot
+    // before or after it is still empty, which a fresh assignment can't keep (it packs the players together). RecompFrontend
+    // hands out its players read-only, but they are its own plain array; its reconnect does the same from its event
+    // thread. Where RecompFrontend's reconnect gave this controller to another player of the same model, the two swap.
+    inline void put(int index, SDL_GameController* controller) {
+        namespace rp = recompinput::players;
+        recompinput::Player& player = const_cast<recompinput::Player&>(rp::get_player(index));
+        for (int p = 0; p < players; p++) {
+            if (p != index && rp::get_player_is_assigned(p) && rp::get_player(p).controller == controller) {
+                const_cast<recompinput::Player&>(rp::get_player(p)).controller = player.controller;
+            }
+        }
+        player.controller = controller;
+        player.keyboard_enabled = false;
+        int profile = recompinput::profiles::get_controller_profile_index_from_sdl_controller(controller);
+        if (profile >= 0) {
+            recompinput::profiles::set_input_profile_for_player(index, profile, recompinput::InputDevice::Controller);
+        }
     }
 
     // ---- The popup ----
@@ -463,19 +443,95 @@ namespace collection_controllers {
         fprintf(stderr, "collection: %s\n", text.c_str());
     }
 
+    // ---- The players' slots (build-060) ----
+    // As on a console: each controller that connects takes the first free player slot (the first never used, or one
+    // whose controller has gone), and keeps it. A controller that goes leaves its slot empty ("Player N: Disconnected");
+    // nobody moves up, and the same controller back takes its slot again (unless another took it meanwhile). The slots
+    // live only in this program; players.txt carries them to the next game for a switch between games (written at the
+    // handover, read by the next game within two minutes, then deleted), so a fresh launch starts again from the order
+    // the controllers are found in. Before build-060 players.txt ranked every controller ever seen and the players were
+    // re-sorted by it on every change: a controller going moved those after it up a slot.
+    inline std::mutex slots_lock;
+    inline std::vector<std::string> slot_keys;            // slot i's controller (its key), up to four
+    inline std::array<std::string, players> slot_names;  // the controller's name per slot, "" when empty
+    inline std::atomic<int> connected_slots{0};          // which of players 1-4 have a controller (bit 0 = player 1)
+
+    inline std::string slot_name(int p) {
+        std::lock_guard guard(slots_lock);
+        return p >= 0 && p < players ? slot_names[p] : std::string();
+    }
+
+    inline std::filesystem::path handover_path() {
+        std::filesystem::path folder = collection_platform::collection_folder();
+        return folder.empty() ? std::filesystem::path() : folder / "players.txt";
+    }
+
+    // Called by each game just before it starts another (collection_mp1.cpp, collection_game.cpp).
+    inline void save_for_handover() {
+        std::filesystem::path path = handover_path();
+        if (path.empty()) {
+            return;
+        }
+        std::lock_guard guard(slots_lock);
+        std::error_code error;
+        std::filesystem::create_directories(path.parent_path(), error);
+        std::ofstream out(path, std::ios::trunc);
+        out << "# Mario Party N64 Collection: the players' controllers, handed to the next game (one a line: its"
+               " device, a tab, its name; - empty).\n";
+        out << "time=" << (long long)std::time(nullptr) << '\n';
+        for (size_t i = 0; i < slot_keys.size(); i++) {
+            out << (slot_keys[i].empty() ? std::string("-") : slot_keys[i]) << '\t' << slot_names[i] << '\n';
+        }
+    }
+
+    inline void load_from_handover() {
+        std::filesystem::path path = handover_path();
+        if (path.empty()) {
+            return;
+        }
+        std::ifstream in(path);
+        std::string line;
+        long long time = 0;
+        std::vector<std::string> keys;
+        std::vector<std::string> names;
+        while (std::getline(in, line)) {
+            if (!line.empty() && line.back() == '\r') {
+                line.pop_back();
+            }
+            if (line.rfind("time=", 0) == 0) {
+                time = std::atoll(line.c_str() + 5);
+            } else if (!line.empty() && line[0] != '#' && keys.size() < players) {
+                size_t tab = line.find('\t');
+                std::string key = line.substr(0, tab);
+                keys.push_back(key == "-" ? std::string() : key);
+                names.push_back(tab == std::string::npos ? std::string() : line.substr(tab + 1));
+            }
+        }
+        in.close();
+        std::error_code error;
+        std::filesystem::remove(path, error);
+        long long age = (long long)std::time(nullptr) - time;
+        if (time > 0 && age >= 0 && age < 120) {
+            std::lock_guard guard(slots_lock);
+            slot_keys = keys;
+            for (size_t i = 0; i < names.size(); i++) {
+                slot_names[i] = names[i];
+            }
+            log_line("players from the last game: " + std::to_string(keys.size()));
+        }
+    }
+
     // ---- Each tenth of a second ----
     struct State {
-        bool assigning = false;  // Assign Players was open at the last look
-        std::vector<Pad> last_pads;
+        bool assigning = false;  // Assign Controllers was reassigning at the last look
         std::vector<SDL_GameController*> applied;
         bool first = true;
+        int live = 0;            // connected_slots at the last look
+        int waited = 0;          // steps waited at the start for the last game's controllers
         std::deque<std::string> messages;
         std::vector<std::pair<SDL_GameController*, int>> lights;  // each pad's player number at the last change
         int light_ticks = -1;  // steps since the lights changed (-1: all sent)
     };
-
-    // Which of players 1-4 have a controller (bit 0 = player 1), for the collection menu's status line.
-    inline std::atomic<int> connected_slots{0};
 
     inline std::string player_text(int p) {
         return "Player " + std::to_string(p + 1) + " Controller";
@@ -484,91 +540,135 @@ namespace collection_controllers {
     inline void step(State& state) {
         if (recompinput::playerassignment::is_active()) {
             state.assigning = true;
-            return;  // Assign Players is open: the player's choice, read once it is confirmed.
+            return;  // Assign Controllers is reassigning: the players' choice, read once it is confirmed.
         }
         std::vector<Pad> pads = connected();
         std::vector<SDL_GameController*> now = current_players();
-        bool changed = false;
+        std::unique_lock guard(slots_lock);
 
-        // Players assigned by hand (Assign Players was open and is closed now): those controllers to the list's front,
-        // in their order. Any other difference from what was applied (RecompFrontend giving a returning pad of the same
-        // model the first free slot of that model, a pad opened late) is not the player's choice and is put back to the
-        // list's order below, without touching the list (build-055: a game could swap players 1 and 2 that way and
-        // rewrite players.txt with the swap).
+        // Players assigned by hand: the slots become theirs.
         bool by_hand = state.assigning;
         state.assigning = false;
         if (!state.first && by_hand && now != state.applied) {
-            std::vector<std::string> front;
+            slot_keys.clear();
             for (SDL_GameController* controller : now) {
+                std::string key;
                 for (const Pad& pad : pads) {
                     if (pad.controller == controller) {
-                        front.push_back(pad.key);
+                        key = pad.key;
                     }
                 }
+                slot_keys.push_back(key);
             }
-            for (auto it = front.rbegin(); it != front.rend(); ++it) {
-                ranked.erase(std::remove(ranked.begin(), ranked.end(), *it), ranked.end());
-                ranked.insert(ranked.begin(), *it);
-            }
-            changed = true;
             state.applied = now;
         }
 
-        // Controllers never seen: to the list's end.
-        for (const Pad& pad : pads) {
-            if (rank_of(pad.key) < 0) {
-                ranked.push_back(pad.key);
-                changed = true;
+        // Each slot's controller, if connected; then the controllers in no slot, each to the first free one.
+        std::vector<int> slot_pad(slot_keys.size(), -1);
+        std::vector<bool> placed(pads.size(), false);
+        for (size_t i = 0; i < slot_keys.size(); i++) {
+            for (size_t j = 0; j < pads.size(); j++) {
+                if (!placed[j] && !slot_keys[i].empty() && pads[j].key == slot_keys[i]) {
+                    slot_pad[i] = int(j);
+                    placed[j] = true;
+                    break;
+                }
             }
         }
-        while (ranked.size() > list_max) {
-            ranked.pop_back();
+        // Started by another game: its controllers are given up to 3 s to show up again before anything is assigned.
+        bool missing = false;
+        for (size_t i = 0; i < slot_keys.size(); i++) {
+            missing = missing || (!slot_keys[i].empty() && slot_pad[i] < 0);
+        }
+        if (state.first && missing && state.waited < 30) {
+            state.waited++;
+            return;
+        }
+        for (size_t j = 0; j < pads.size(); j++) {
+            if (placed[j]) {
+                continue;
+            }
+            size_t free_slot = slot_keys.size();
+            for (size_t i = 0; i < slot_keys.size(); i++) {
+                if (slot_pad[i] < 0) {
+                    free_slot = i;
+                    break;
+                }
+            }
+            if (free_slot < slot_keys.size()) {
+                slot_keys[free_slot] = pads[j].key;
+                slot_pad[free_slot] = int(j);
+            } else if (slot_keys.size() < players) {
+                slot_keys.push_back(pads[j].key);
+                slot_pad.push_back(int(j));
+            } else {
+                continue;  // a fifth controller waits for a free slot
+            }
+            placed[j] = true;
         }
 
-        // The players: the first four connected, by rank.
-        std::vector<Pad> order = pads;
-        std::sort(order.begin(), order.end(), [](const Pad& a, const Pad& b) { return rank_of(a.key) < rank_of(b.key); });
-        if (order.size() > players) {
-            order.resize(players);
+        // RecompFrontend's players follow only where a slot's connected controller isn't its player's (a controller
+        // gone changes nothing there: its player keeps it, reads no input until it is back, and nobody moves).
+        std::vector<SDL_GameController*> want(slot_keys.size(), nullptr);
+        for (size_t i = 0; i < slot_keys.size(); i++) {
+            if (slot_pad[i] >= 0) {
+                want[i] = pads[slot_pad[i]].controller;
+            }
         }
-        std::vector<SDL_GameController*> want;
-        for (const Pad& pad : order) {
-            want.push_back(pad.controller);
+        while (!want.empty() && want.back() == nullptr) {
+            want.pop_back();
         }
-        if (want != now) {
-            fprintf(stderr, "collection: players %zu connected, %zu playing, assigning %zu\n", pads.size(), now.size(),
-                    want.size());
+        if (want.size() > now.size()) {
+            // A player more: assigned afresh (an empty slot between, only from the last game's slots, held by the
+            // keyboard until its controller is back).
+            log_line("players: " + std::to_string(pads.size()) + " connected, assigning " +
+                     std::to_string(want.size()) + " slots");
             assign(want);
-            fprintf(stderr, "collection: now %zu playing\n", current_players().size());
-            state.applied = want;
         } else {
-            state.applied = now;
+            for (size_t i = 0; i < want.size(); i++) {
+                if (want[i] != nullptr && now[i] != want[i]) {
+                    log_line("players: player " + std::to_string(i + 1) + "'s controller back");
+                    put(int(i), want[i]);
+                }
+            }
         }
+        state.applied = current_players();
 
-        // Player lights (build-056, build-058): each controller told its player number (0-3, -1 for one not playing)
-        // through SDL, which lights a pad's player LEDs (Switch Pro and NSO controllers, PS5's) or its light bar (PS4)
-        // where SDL drives the pad itself (its HIDAPI drivers); a pad SDL only reads as a plain joystick takes no
-        // command. build-056 sent a number only where SDL's own record differed, and a pad moved up a slot (player 2
-        // gone, player 3 now player 2) could keep its old lights; now, whenever any pad's number changes or a pad comes
-        // or goes, every pad is sent its number, not-playing pads first and then players 1-4 in order (SDL moves a pad
-        // holding a number to a free one when that number is given to another), and the same again 0.5 s and 2 s later,
-        // for a pad that has only just connected and drops what it is sent at first.
+        // Status and names (the collection menu's controllers window).
+        int live = 0;
+        for (int i = 0; i < players; i++) {
+            bool on = i < (int)slot_pad.size() && slot_pad[i] >= 0;
+            if (on) {
+                live |= 1 << i;
+            }
+            if (on) {
+                slot_names[i] = pads[slot_pad[i]].name;
+            } else if (i >= (int)slot_keys.size() || slot_keys[i].empty()) {
+                slot_names[i].clear();  // a slot never filled; one whose controller went keeps its name
+            }
+        }
+        connected_slots = live;
+        guard.unlock();
+
+        // Player lights: each controller told its slot (0-3, -1 for one in none) through SDL, which lights a pad's
+        // player LEDs (Switch Pro and NSO controllers, PS5's) or its light bar (PS4) where SDL drives the pad itself
+        // (its HIDAPI drivers); a pad SDL only reads as a plain joystick takes no command. SDL skips a number a pad
+        // already holds in its own table (and so never writes it to the pad), so every pad is first cleared to -1 and
+        // then given its number, at a change and again 0.5 s and 2 s later (build-059), and logged in controllers.log.
         std::vector<std::pair<SDL_GameController*, int>> lights;
-        for (const Pad& pad : pads) {
+        for (size_t j = 0; j < pads.size(); j++) {
             int index = -1;
-            for (size_t i = 0; i < order.size(); i++) {
-                if (order[i].controller == pad.controller) {
+            for (size_t i = 0; i < slot_pad.size(); i++) {
+                if (slot_pad[i] == int(j)) {
                     index = int(i);
                 }
             }
-            lights.push_back({pad.controller, index});
+            lights.push_back({pads[j].controller, index});
         }
         if (lights != state.lights) {
             state.lights = lights;
             state.light_ticks = 0;
         }
-        // build-059: SDL skips a number a pad already holds in its own table (and so never writes it to the pad), so
-        // every pad is first cleared to -1 and then given its number: each send really reaches the pad's driver.
         if (state.light_ticks == 0 || state.light_ticks == 5 || state.light_ticks == 20) {
             for (const auto& [controller, index] : lights) {
                 SDL_GameControllerSetPlayerIndex(controller, -1);
@@ -592,41 +692,19 @@ namespace collection_controllers {
         if (state.light_ticks >= 0) {
             state.light_ticks = state.light_ticks >= 20 ? -1 : state.light_ticks + 1;
         }
-        int slots = 0;
-        for (size_t i = 0; i < order.size() && i < players; i++) {
-            slots |= 1 << i;
-        }
-        connected_slots = slots;
 
-        // What changed for whom, by controller (none on the first look).
+        // What changed, by slot (none on the first look).
         if (!state.first) {
-            auto slot_in = [](const std::vector<Pad>& list, const std::string& key) {
-                for (size_t i = 0; i < list.size() && i < players; i++) {
-                    if (list[i].key == key) {
-                        return int(i);
-                    }
-                }
-                return -1;
-            };
-            for (size_t i = 0; i < state.last_pads.size() && i < players; i++) {
-                if (slot_in(order, state.last_pads[i].key) < 0) {
-                    state.messages.push_back(player_text(int(i)) + " Disconnected");
-                }
-            }
-            for (size_t i = 0; i < order.size(); i++) {
-                int was = slot_in(state.last_pads, order[i].key);
-                if (was < 0) {
-                    state.messages.push_back(player_text(int(i)) + " Connected");
-                } else if (was != int(i)) {
-                    state.messages.push_back(player_text(was) + " Is Now Player " + std::to_string(i + 1));
+            for (int i = 0; i < players; i++) {
+                bool was = (state.live >> i) & 1;
+                bool is = (live >> i) & 1;
+                if (was != is) {
+                    state.messages.push_back(player_text(i) + (is ? " Connected" : " Disconnected"));
                 }
             }
         }
-        state.last_pads = order;
+        state.live = live;
         state.first = false;
-        if (changed) {
-            save_list(pads);
-        }
     }
 
     inline void run() {
@@ -637,7 +715,7 @@ namespace collection_controllers {
         add_mappings();
         announce_unopened();
         std::this_thread::sleep_for(std::chrono::seconds(1));
-        load_list();
+        load_from_handover();
         Popup popup;
         popup.make();
         State state;
