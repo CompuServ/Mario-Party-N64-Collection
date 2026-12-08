@@ -32,6 +32,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -437,6 +438,31 @@ namespace collection_controllers {
         }
     };
 
+    // controllers.log in the collection's folder (build-059): what each game sent to the controllers' player lights,
+    // for testers to send with a report; all three games add to it (each line has the program's name), started afresh
+    // once it passes 256 KB.
+    inline void log_line(const std::string& text) {
+        static std::mutex lock;
+        static bool started = false;
+        std::lock_guard guard(lock);
+        std::filesystem::path folder = collection_platform::collection_folder();
+        if (folder.empty()) {
+            return;
+        }
+        std::error_code error;
+        std::filesystem::create_directories(folder, error);
+        std::filesystem::path program = collection_platform::own_exe().stem();
+        std::filesystem::path path = folder / "controllers.log";
+        bool big = !started && std::filesystem::exists(path, error) && std::filesystem::file_size(path, error) > 262144;
+        std::ofstream out(path, big ? std::ios::trunc : std::ios::app);
+        started = true;
+        auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        char stamp[32];
+        std::strftime(stamp, sizeof(stamp), "%H:%M:%S", std::localtime(&now));
+        out << stamp << ' ' << program.string() << ": " << text << '\n';
+        fprintf(stderr, "collection: %s\n", text.c_str());
+    }
+
     // ---- Each tenth of a second ----
     struct State {
         bool assigning = false;  // Assign Players was open at the last look
@@ -541,11 +567,11 @@ namespace collection_controllers {
             state.lights = lights;
             state.light_ticks = 0;
         }
+        // build-059: SDL skips a number a pad already holds in its own table (and so never writes it to the pad), so
+        // every pad is first cleared to -1 and then given its number: each send really reaches the pad's driver.
         if (state.light_ticks == 0 || state.light_ticks == 5 || state.light_ticks == 20) {
             for (const auto& [controller, index] : lights) {
-                if (index < 0) {
-                    SDL_GameControllerSetPlayerIndex(controller, -1);
-                }
+                SDL_GameControllerSetPlayerIndex(controller, -1);
             }
             for (int p = 0; p < players; p++) {
                 for (const auto& [controller, index] : lights) {
@@ -554,10 +580,14 @@ namespace collection_controllers {
                     }
                 }
             }
-            if (state.light_ticks == 0) {
-                fprintf(stderr, "collection: player lights sent to %zu controllers (%zu playing)\n", lights.size(),
-                        order.size());
+            std::string line = "lights (" + std::to_string(state.light_ticks / 10.0).substr(0, 3) + " s):";
+            for (const auto& [controller, index] : lights) {
+                const char* name = SDL_GameControllerName(controller);
+                line += std::string(" [") + (name ? name : "?") + " -> " +
+                        (index < 0 ? std::string("none") : "P" + std::to_string(index + 1)) + ", SDL says " +
+                        std::to_string(SDL_GameControllerGetPlayerIndex(controller) + 1) + "]";
             }
+            log_line(line);
         }
         if (state.light_ticks >= 0) {
             state.light_ticks = state.light_ticks >= 20 ? -1 : state.light_ticks + 1;

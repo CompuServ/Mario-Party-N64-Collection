@@ -4,6 +4,14 @@ Mario Party N64 Collection joins the recompilations of Mario Party 1, 2 and 3 in
 
 Every test version is a numbered build (build-001, build-002, and so on). A star (★) marks a milestone build. An alpha is a build that was released to testers; its alpha number is shown in brackets. Newest builds are first. This list covers what a player would notice. `BUILDS.md` has the technical detail for each build.
 
+## build-059
+
+- The controller menu shows the Mario Party N64 Collection logo above it, fading in and out (a quarter of a second) as the menu opens and closes, and back in when you return from Settings or Assign Controllers.
+- The controller status ("Player 1: Connected | ...") now has its own small window at the bottom of the screen. It stays up during the Restart and Quit questions and on the Assign Controllers screen, and is hidden in Settings.
+- The build number is shown in small white text in the lower left of the menu, for testing.
+- The "Assign Players" screen is now called "Assign Controllers", like the menu item, and B (or Star or Back) takes you straight back to the menu.
+- Player lights: another fix for a controller keeping its old player lights after moving up a slot. The collection now really resends every controller's number when the order changes. It also writes what it sent to `controllers.log` in the collection's data folder; please send that file if the lights are still wrong.
+
 ## build-058
 
 - The controller menu now asks before Restart and Quit Game, with No highlighted first so a stray press can't end your party: "Would you like to Restart the game? You will return to the Mushroom Village and all unsaved progress will be lost." and "Would you like to Quit the game? Any unsaved progress will be lost."

@@ -21,6 +21,14 @@
 // controllers: "Player 1: Connected | Player 2: Disconnected | ...", white when connected and grey when not, from
 // collection_controllers::connected_slots (players 1-4 with a controller), repainted while open when it changes.
 //
+// build-059: the controllers' line is a window of its own at the bottom (`Status`, its own context taking no input),
+// shown with the menu, its questions and Assign Controllers, hidden in Settings. The collection's logo
+// (artwork\logo.png beside the launcher; none in a recomp's own build folder) sits above the menu's window and fades in
+// over 250 ms whenever the menu comes up (opened, or back from Settings or Assign Controllers) and out as it goes; the
+// build (BUILD.txt's first line) is in small white text in the lower left. RecompFrontend's "Assign Players" window is
+// titled "Assign Controllers", and its B (or Star, Back, Escape) before Reassign goes straight back to the menu
+// (RecompFrontend's first B only moved the focus to Keep players).
+//
 // How: an SDL event filter (SDL_SetEventFilter; RecompFrontend sets none on the desktop) sees each controller and key
 // event as SDL takes it in, before RecompFrontend's handler: it swallows the menu's buttons and, while the menu is up,
 // every controller and key event, and only records them; this header's thread does all of the interface's work (its
@@ -32,7 +40,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
+#include <vector>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -45,11 +57,13 @@
 #include "core/ui_context.h"
 #include "elements/ui_element.h"
 #include "elements/ui_label.h"
+#include "elements/ui_image.h"
 #include "elements/ui_modal.h"
 #include "composites/ui_assign_players_modal.h"
 #include "ultramodern/ultramodern.hpp"
 
 #include "collection_controllers.hpp"
+#include "collection_platform.hpp"
 
 namespace recompui {
     extern ContextId assign_players_modal_context;
@@ -68,11 +82,13 @@ namespace collection_menu {
                                                         "Quit Game"};
 
     // What the filter records for the thread.
-    enum Command { None, Toggle, Up, Down, Left, Right, Pick, Close };
+    enum Command { None, Toggle, Up, Down, Left, Right, Pick, Close, CloseAssign };
 
     inline std::atomic<bool> shown{false};          // the menu is up (set by the thread)
     inline std::atomic<bool> others_capturing{false};  // another menu takes input (the thread's last look)
-    inline std::atomic<bool> filter_on{false};
+    // Assign Controllers is open and not yet reassigning (the thread's last look): its B goes back to the menu.
+    inline std::atomic<bool> assign_waiting{false};
+    inline std::atomic<int> held_assign_close{0};
     inline std::mutex commands_lock;
     inline std::deque<Command> commands;
     // The button or key whose release picks or closes (0 none); set at its press.
@@ -99,6 +115,10 @@ namespace collection_menu {
         switch (event->type) {
         case SDL_CONTROLLERBUTTONDOWN: {
             Uint8 b = event->cbutton.button;
+            if (!open && assign_waiting.load() && (b == SDL_CONTROLLER_BUTTON_X || is_menu_button(b))) {
+                held_assign_close = button_code(b);
+                return 0;
+            }
             if (!open) {
                 if (is_menu_button(b) && !others_capturing.load() && ultramodern::is_game_started()) {
                     held_close = 0;
@@ -125,6 +145,11 @@ namespace collection_menu {
             return 0;
         }
         case SDL_CONTROLLERBUTTONUP: {
+            if (!open && held_assign_close.load() == button_code(event->cbutton.button)) {
+                held_assign_close = 0;
+                push(CloseAssign);
+                return 0;
+            }
             if (!open) {
                 return 1;
             }
@@ -165,6 +190,11 @@ namespace collection_menu {
         }
         case SDL_KEYDOWN: {
             SDL_Scancode s = event->key.keysym.scancode;
+            if (!open && assign_waiting.load() && !event->key.repeat &&
+                (s == SDL_SCANCODE_ESCAPE || s == SDL_SCANCODE_F15 || s == SDL_SCANCODE_BACKSPACE)) {
+                held_assign_close = key_code(s);
+                return 0;
+            }
             if (!open) {
                 if (s == SDL_SCANCODE_ESCAPE && !event->key.repeat && !others_capturing.load() &&
                     ultramodern::is_game_started()) {
@@ -192,6 +222,11 @@ namespace collection_menu {
             return 0;
         }
         case SDL_KEYUP: {
+            if (!open && held_assign_close.load() == key_code(event->key.keysym.scancode)) {
+                held_assign_close = 0;
+                push(CloseAssign);
+                return 0;
+            }
             if (!open) {
                 return 1;
             }
@@ -218,8 +253,152 @@ namespace collection_menu {
                    : "Would you like to Quit the game? Any unsaved progress will be lost.";
     }
 
+    // The collection's folder (the launcher's, one up from this game's): BUILD.txt's first line and artwork\logo.png.
+    inline std::filesystem::path collection_dir() {
+        return collection_platform::own_exe().parent_path().parent_path();
+    }
+
+    inline std::string build_name() {
+        std::ifstream in(collection_dir() / "BUILD.txt");
+        std::string first;
+        if (!in || !std::getline(in, first)) {
+            return "";
+        }
+        if (first.size() >= 3 && (unsigned char)first[0] == 0xEF) {
+            first = first.substr(3);
+        }
+        while (!first.empty() && (first.back() == '\r' || first.back() == ' ')) {
+            first.pop_back();
+        }
+        return first;
+    }
+
+    constexpr const char* logo_src = "?/collection/logo";
+
+    // The logo's picture handed to the interface (once); false where there is none (a recomp's own build folder).
+    inline bool load_logo() {
+        std::ifstream in(collection_dir() / "artwork" / "logo.png", std::ios::binary);
+        if (!in) {
+            return false;
+        }
+        std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (bytes.empty()) {
+            return false;
+        }
+        recompui::queue_image_from_bytes_file(logo_src, bytes);
+        return true;
+    }
+
+    // "Assign Players" → "Assign Controllers" in RecompFrontend's window (build-059), found by its text in the window's
+    // document, as nothing else reaches that label; tried while the window is up, as the label gets its text only when
+    // first drawn.
+    inline bool rename_in(Rml::Element* element) {
+        if (element->GetInnerRML() == "Assign Players") {
+            element->SetInnerRML("Assign Controllers");
+            return true;
+        }
+        for (int i = 0; i < element->GetNumChildren(); i++) {
+            if (rename_in(element->GetChild(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    inline void rename_assign_title() {
+        static bool done = false;
+        if (done || recompui::assign_players_modal_context == recompui::ContextId::null()) {
+            return;
+        }
+        recompui::assign_players_modal_context.open();
+        if (Rml::ElementDocument* doc = recompui::assign_players_modal_context.get_document()) {
+            done = rename_in(doc);
+        }
+        recompui::assign_players_modal_context.close();
+    }
+
+    // The controllers' line (build-059: a window of its own at the bottom, shown with the menu, its questions and
+    // Assign Controllers, not with Settings): "Player 1: Connected | Player 2: Disconnected | ...", white or grey.
+    struct Status {
+        recompui::ContextId context = recompui::ContextId::null();
+        recompui::Label* labels[4] = {};
+        int slots = -1;
+        bool visible = false;
+
+        void make() {
+            using namespace recompui;
+            context = create_context();
+            context.open();
+            Element* root = context.get_root_element();
+            Element* box = context.create_element<Element>(root);
+            box->set_position(Position::Absolute);
+            box->set_bottom(28.0f);
+            box->set_left(50.0f, Unit::Percent);
+            box->set_translate_2D(-50.0f, 0.0f, Unit::Percent);
+            box->set_display(Display::Flex);
+            box->set_flex_direction(FlexDirection::Row);
+            box->set_align_items(AlignItems::Center);
+            box->set_gap(10.0f);
+            box->set_padding_left(24.0f);
+            box->set_padding_right(24.0f);
+            box->set_padding_top(10.0f);
+            box->set_padding_bottom(10.0f);
+            box->set_border_radius(14.0f);
+            box->set_border_width(2.0f);
+            box->set_border_color(theme::color::Primary);
+            box->set_background_color(theme::color::Background1, 240);
+            for (int p = 0; p < 4; p++) {
+                if (p > 0) {
+                    Label* bar = context.create_element<Label>(box, "|", LabelStyle::Small);
+                    bar->set_color(theme::color::TextDim);
+                }
+                labels[p] = context.create_element<Label>(box, "", LabelStyle::Small);
+            }
+            paint();
+            context.close();
+            context.set_captures_input(false);
+            context.set_captures_mouse(false);
+        }
+
+        void paint() {
+            using namespace recompui;
+            int now = collection_controllers::connected_slots.load();
+            if (now == slots) {
+                return;
+            }
+            slots = now;
+            for (int p = 0; p < 4; p++) {
+                bool on = (now >> p) & 1;
+                labels[p]->set_text("Player " + std::to_string(p + 1) + (on ? ": Connected" : ": Disconnected"));
+                labels[p]->set_color(on ? theme::color::Text : theme::color::TextInactive);
+            }
+        }
+
+        // Shown or hidden as asked, repainted when a controller comes or goes.
+        void update(bool want) {
+            if (want != visible) {
+                visible = want;
+                if (want) {
+                    recompui::show_context(context, "");
+                } else {
+                    recompui::hide_context(context);
+                }
+            }
+            if (visible && collection_controllers::connected_slots.load() != slots) {
+                context.open();
+                paint();
+                context.close();
+            }
+        }
+    };
+
+    constexpr auto fade_time = std::chrono::milliseconds(250);
+    constexpr int fade_steps = 10;
+
     struct Menu {
         recompui::ContextId context = recompui::ContextId::null();
+        recompui::Element* logo = nullptr;      // the collection's logo above the window, faded in and out
+        recompui::Element* box = nullptr;
         recompui::Element* list = nullptr;      // the five items
         recompui::Element* rows[item_count] = {};
         recompui::Label* labels[item_count] = {};
@@ -227,11 +406,9 @@ namespace collection_menu {
         recompui::Label* question = nullptr;
         recompui::Element* answer_rows[2] = {};
         recompui::Label* answer_labels[2] = {};
-        recompui::Label* status[4] = {};       // Player 1-4: Connected / Disconnected
         int selected = Continue;
         int confirming = -1;  // the item being confirmed (Restart, Quit), -1 none
         int answer = 1;       // 0 Yes, 1 No
-        int slots = -1;       // the status line's players, as last painted
         bool restart_available = true;
 
         static void style_row(recompui::Element* row) {
@@ -254,10 +431,12 @@ namespace collection_menu {
 
         void make() {
             using namespace recompui;
+            bool have_logo = load_logo();
+            std::string build = build_name();
             context = create_context();
             context.open();
             Element* root = context.get_root_element();
-            // A dim layer over the whole window, the window centred on it.
+            // A dim layer over the whole window; on it, the logo and the menu's window in a centred column.
             Element* shade = context.create_element<Element>(root);
             shade->set_position(Position::Absolute);
             shade->set_top(0.0f);
@@ -265,17 +444,32 @@ namespace collection_menu {
             shade->set_width(100.0f, Unit::Percent);
             shade->set_height(100.0f, Unit::Percent);
             shade->set_background_color(theme::color::ModalOverlay);
-            Element* box = context.create_element<Element>(root);
-            box->set_position(Position::Absolute);
-            box->set_top(50.0f, Unit::Percent);
-            box->set_left(50.0f, Unit::Percent);
-            box->set_translate_2D(-50.0f, -50.0f, Unit::Percent);
+            Element* column = context.create_element<Element>(root);
+            column->set_position(Position::Absolute);
+            column->set_top(0.0f);
+            column->set_left(0.0f);
+            column->set_width(100.0f, Unit::Percent);
+            column->set_height(100.0f, Unit::Percent);
+            column->set_display(Display::Flex);
+            column->set_flex_direction(FlexDirection::Column);
+            column->set_align_items(AlignItems::Center);
+            column->set_justify_content(JustifyContent::Center);
+            column->set_gap(16.0f);
+            column->set_padding_bottom(70.0f);  // room for the controllers' window below
+            if (have_logo) {
+                logo = context.create_element<Image>(column, logo_src);
+                logo->set_width(400.0f);
+                logo->set_height(160.0f);
+                logo->set_opacity(0.0f);
+            }
+
+            box = context.create_element<Element>(column);
             box->set_min_width(420.0f);
+            box->set_max_width(720.0f);
             box->set_display(Display::Flex);
             box->set_flex_direction(FlexDirection::Column);
             box->set_align_items(AlignItems::Center);
             box->set_padding(20.0f);
-            box->set_gap(14.0f);
             box->set_border_radius(18.0f);
             box->set_border_width(2.0f);
             box->set_border_color(theme::color::Primary);
@@ -299,7 +493,6 @@ namespace collection_menu {
             confirm->set_flex_direction(FlexDirection::Column);
             confirm->set_align_items(AlignItems::Center);
             confirm->set_gap(18.0f);
-            confirm->set_max_width(640.0f);
             confirm->set_padding_top(8.0f);
             question = context.create_element<Label>(confirm, "", LabelStyle::Normal);
             question->set_text_align(TextAlign::Center);
@@ -317,18 +510,13 @@ namespace collection_menu {
                 answer_labels[i] = context.create_element<Label>(row, answer_names[i], LabelStyle::Large);
             }
 
-            // The controllers: "Player 1: Connected | Player 2: Disconnected | ...", grey while disconnected.
-            Element* line = context.create_element<Element>(box);
-            line->set_display(Display::Flex);
-            line->set_flex_direction(FlexDirection::Row);
-            line->set_align_items(AlignItems::Center);
-            line->set_gap(10.0f);
-            for (int p = 0; p < 4; p++) {
-                if (p > 0) {
-                    Label* bar = context.create_element<Label>(line, "|", LabelStyle::Small);
-                    bar->set_color(theme::color::TextDim);
-                }
-                status[p] = context.create_element<Label>(line, "", LabelStyle::Small);
+            // The build, small and white in the lower left (for testers).
+            if (!build.empty()) {
+                Label* version = context.create_element<Label>(root, build, LabelStyle::Small);
+                version->set_position(Position::Absolute);
+                version->set_left(16.0f);
+                version->set_bottom(12.0f);
+                version->set_color(theme::color::Text);
             }
             paint();
             context.close();
@@ -350,15 +538,6 @@ namespace collection_menu {
             } else {
                 for (int i = 0; i < item_count; i++) {
                     paint_row(rows[i], labels[i], i == selected, i == Restart && !restart_available);
-                }
-            }
-            int now = collection_controllers::connected_slots.load();
-            if (now != slots) {
-                slots = now;
-                for (int p = 0; p < 4; p++) {
-                    bool on = (now >> p) & 1;
-                    status[p]->set_text("Player " + std::to_string(p + 1) + (on ? ": Connected" : ": Disconnected"));
-                    status[p]->set_color(on ? theme::color::Text : theme::color::TextInactive);
                 }
             }
         }
@@ -387,6 +566,19 @@ namespace collection_menu {
             select(item);
         }
 
+        // The logo's opacity from one value to another over fade_time.
+        void fade_logo(float from, float to) {
+            if (logo == nullptr) {
+                return;
+            }
+            for (int i = 1; i <= fade_steps; i++) {
+                context.open();
+                logo->set_opacity(from + (to - from) * float(i) / fade_steps);
+                context.close();
+                std::this_thread::sleep_for(fade_time / fade_steps);
+            }
+        }
+
         void show(int item) {
             restart_available = restart() && (!can_restart() || can_restart()());
             held_pick = 0;
@@ -394,16 +586,38 @@ namespace collection_menu {
             stick_y = 0;
             stick_x = 0;
             confirming = -1;
-            select(item);
+            selected = item;
+            context.open();
+            paint();
+            box->set_opacity(1.0f);
+            if (logo != nullptr) {
+                logo->set_opacity(0.0f);
+            }
+            context.close();
             recompui::show_context(context, "");
             shown = true;
+            fade_logo(0.0f, 1.0f);
         }
 
+        // The window goes at once, the logo fades out, then the layer is taken away.
         void hide() {
+            context.open();
+            box->set_opacity(0.0f);
+            context.close();
+            fade_logo(1.0f, 0.0f);
             shown = false;
             recompui::hide_context(context);
         }
     };
+
+    // Assign Controllers closed as its own Back does; RecompFrontend closes it at the next SDL event it reads, so one
+    // (a user event nothing else uses) is sent at once.
+    inline void close_assign() {
+        recompinput::playerassignment::stop_and_close_modal();
+        SDL_Event nudge{};
+        nudge.type = SDL_USEREVENT;
+        SDL_PushEvent(&nudge);
+    }
 
     inline void close_settings_on_back() {
         try {
@@ -431,33 +645,27 @@ namespace collection_menu {
         std::this_thread::sleep_for(200ms);
         Menu menu;
         menu.make();
+        Status status;
+        status.make();
         close_settings_on_back();
+        rename_assign_title();
         SDL_SetEventFilter(filter, nullptr);
-        SDL_EventFilter check = nullptr;
-        void* check_data = nullptr;
-        SDL_GetEventFilter(&check, &check_data);
-        fprintf(stderr, "collection menu: ready (filter %s, restart %d)\n", check == filter ? "ours" : "other",
-                (int)(bool)restart());
+        fprintf(stderr, "collection menu: ready (restart %d)\n", (int)(bool)restart());
         fflush(stderr);
 
-        // While Settings or Assign Players (opened from the menu) is up: the item the menu comes back on.
+        // While Settings or Assign Controllers (opened from the menu) is up: the item the menu comes back on.
         int away_from = -1;
         while (true) {
             std::this_thread::sleep_for(10ms);
             bool config_shown = recompui::is_context_shown(recompui::config::get_config_context_id());
             bool assign_shown = recompui::is_context_shown(recompui::assign_players_modal_context);
+            assign_waiting = assign_shown && !recompinput::playerassignment::is_active();
             if (!shown.load()) {
                 others_capturing = recompui::is_context_capturing_input();
             }
-            if (away_from >= 0) {
-                if (!config_shown && !assign_shown && !recompinput::playerassignment::is_active()) {
-                    int item = away_from;
-                    away_from = -1;
-                    menu.show(item);
-                }
-                std::lock_guard lock(commands_lock);
-                commands.clear();
-                continue;
+            status.update((shown.load() || assign_shown) && !config_shown);
+            if (assign_shown) {
+                rename_assign_title();  // its text is there only once the window has been drawn
             }
 
             std::deque<Command> now;
@@ -465,7 +673,28 @@ namespace collection_menu {
                 std::lock_guard lock(commands_lock);
                 now.swap(commands);
             }
+            if (away_from >= 0) {
+                for (Command c : now) {
+                    // B in Assign Controllers (before Reassign): back to the menu.
+                    if (c == CloseAssign && assign_waiting.load()) {
+                        close_assign();
+                    }
+                }
+                if (!config_shown && !assign_shown && !recompinput::playerassignment::is_active()) {
+                    int item = away_from;
+                    away_from = -1;
+                    menu.show(item);
+                }
+                continue;
+            }
             for (Command c : now) {
+                if (c == CloseAssign) {
+                    // Assign Controllers opened some other way (the Controls tab): B closes it.
+                    if (assign_waiting.load()) {
+                        close_assign();
+                    }
+                    continue;
+                }
                 if (!shown.load()) {
                     if (c == Toggle) {
                         menu.show(Continue);
@@ -531,6 +760,7 @@ namespace collection_menu {
                     case Assign:
                         menu.hide();
                         away_from = Assign;
+                        rename_assign_title();
                         recompui::AssignPlayersModal::open();
                         break;
                     case Settings:
@@ -546,13 +776,9 @@ namespace collection_menu {
                 default:
                     break;
                 }
-                if (away_from >= 0) {
-                    break;
+                if (away_from >= 0 || !shown.load()) {
+                    break;  // anything pressed meanwhile is dropped
                 }
-            }
-            // A controller connected or disconnected while the menu is up: its status line follows.
-            if (shown.load() && collection_controllers::connected_slots.load() != menu.slots) {
-                menu.repaint();
             }
         }
     }
