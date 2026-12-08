@@ -6,7 +6,8 @@ Space = A, LShift = B, Q = Z, E = L, R = R, WASD = stick).
   drive_game.ps1 -Exe <path> -Steps "wait:15","key:Enter","wait:2","shot:title.png",... -OutDir <folder> [-Keep]
 
 Steps: wait:<seconds>, key:<Enter|Space|LShift|E|R|Q|W|A|S|D|Up|Down|Left|Right|F11|F1-F4|F15|Escape|Backspace|Tab|PageUp|PageDown>[:<hold seconds>],
-keys:<key>+<key>:<hold seconds> (held together, e.g. keys:LAlt+F4:0.2), close (the window's close button), shot:<file.png>. The game is closed at the end unless -Keep.
+keys:<key>+<key>:<hold seconds> (held together, e.g. keys:LAlt+F4:0.2), close (the window's close button),
+click:<x>:<y> (a left click at x,y in the shots' pixels, which are half the window's), shot:<file.png>. The game is closed at the end unless -Keep.
 #>
 param(
     [Parameter(Mandatory)] [string]$Exe,
@@ -27,6 +28,8 @@ public class GameWin {
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint type);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
   public struct RECT { public int L, T, R, B; }
 }
 "@
@@ -69,6 +72,11 @@ foreach ($step in $Steps) {
         'key' { $hold = if ($parts.Count -gt 2) { [double]$parts[2] } else { 0.15 }; Send-Keys @($parts[1]) $hold }
         'keys' { Send-Keys ($parts[1].Split('+')) ([double]$parts[2]) }
         'shot' { Save-Shot $parts[1] }
+        'click' {
+            $h = Get-Handle; [GameWin]::SetForegroundWindow($h) | Out-Null; $r = New-Object GameWin+RECT; [GameWin]::GetWindowRect($h, [ref]$r) | Out-Null
+            [GameWin]::SetCursorPos($r.L + 2 * [int]$parts[1], $r.T + 2 * [int]$parts[2]) | Out-Null; Start-Sleep -Milliseconds 150
+            [GameWin]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [GameWin]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+        }
         'close' { $proc.CloseMainWindow() | Out-Null; "close sent" }
     }
 }

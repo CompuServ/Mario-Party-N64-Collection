@@ -4,6 +4,15 @@ Mario Party N64 Collection joins the recompilations of Mario Party 1, 2 and 3 in
 
 Every test version is a numbered build (build-001, build-002, and so on). A star (★) marks a milestone build. An alpha is a build that was released to testers; its alpha number is shown in brackets. Newest builds are first. This list covers what a player would notice. `BUILDS.md` has the technical detail for each build.
 
+## build-061 ★ milestone (alpha-18)
+
+- Nintendo Switch Online N64 controllers now have the right buttons in all three games: B is B, the C buttons are the C buttons, Z is Z (the ZR button on the back is Z too), and the Capture button opens the menu. Before, C-left acted as B, B acted as C-right, and C-right opened the menu. If you change a controller's buttons in Settings afterwards, your change is kept.
+- Assign Controllers works like the Switch's "Change Grip/Order": choose Reassign and every controller's lights go out. Each player then presses a button, or switches their controller on, and it lights up as their player number and rumbles at once. Controllers nobody picks up stay out of the game until they are switched off and on again.
+- Player 1's controller gives a short rumble when the collection starts, so the person in charge of the menus knows it without looking at the lights.
+- A controller that runs out of battery and is plugged in with its cable now keeps its own player number.
+- Fixed the stick moving by itself in Settings after you let go of it (up or left kept repeating).
+- Updated to the latest Mario Party 1, 2 and 3 recompilations, with their fixes and their crash reports.
+
 ## build-060
 
 - Controllers work like on a console. Each controller you turn on takes the next free player number and keeps it. If one is switched off or its battery dies, only that player shows as Disconnected; nobody else changes number, and the player lights stay as they are. Turn it back on and it is that player again. A new controller fills the first empty player.

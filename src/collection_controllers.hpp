@@ -6,7 +6,12 @@
 //   Disconnected", and nobody moves up; back, it takes its slot again, and a new controller fills the first empty slot.
 //   A fifth waits for a free slot. The order lasts while the collection runs: players.txt in the collection's folder
 //   carries it from one game to the next (Mario Party 1 to 2 or 3 and back), and a fresh launch takes the controllers
-//   in the order they are found. Players assigned by hand (Assign Controllers) set the slots to their order.
+//   in the order they are found. A controller is known by its serial where it has one (the same by Bluetooth and by
+//   cable), so one charged on its cable keeps its slot.
+// - Assign Controllers' Reassign works as a Switch's Change Grip/Order (build-061): all lights go out, each player
+//   presses a button (or switches a controller on) and is lit and rumbled as they join; controllers that didn't join
+//   stay out until switched off and on. Player 1's controller rumbles once as the collection starts.
+// - NSO N64 controllers get their own buttons in all three games (set_n64_layouts, once per controller profile).
 // - Only game controllers: SDL's joysticks without a controller mapping (flight-sim sticks, wheels) never play. A pad
 //   connected both by Bluetooth and by its cable is listed twice by SDL; the wired copy (no Bluetooth in its path, the
 //   same vendor and product as a connected Bluetooth pad) is left out, so it takes one slot.
@@ -48,6 +53,7 @@
 #include "recompinput/input_state.h"
 #include "recompinput/players.h"
 #include "recompinput/profiles.h"
+#include "librecomp/game.hpp"
 #include "core/ui_context.h"
 #include "elements/ui_element.h"
 #include "elements/ui_label.h"
@@ -246,30 +252,55 @@ namespace collection_controllers {
     // ---- The controllers connected ----
     struct Pad {
         std::string key;   // its identity (players.txt between games)
+        std::string path;  // its device path (Bluetooth or cable)
         std::string name;
         SDL_GameController* controller;
+        bool serial = false;  // the key is its serial
     };
 
-    // A pad's identity: its device path, which for a Bluetooth pad holds its own address (four of one model stay
-    // apart), and for a wired one its port; where there is no lasting path (Linux's event files), its GUID and serial.
-    inline std::string key_of(SDL_Joystick* joystick) {
+    // A pad's identity (build-061): its serial where SDL has one (a Switch or NSO controller's own address, the same by
+    // Bluetooth and by cable, so a pad whose battery ran down and is charged on a cable is the same pad, in the same
+    // slot); otherwise its device path, which for a Bluetooth pad holds its own address (four of one model stay apart)
+    // and for a wired one its port; where there is no lasting path (Linux's event files), its GUID.
+    inline std::string key_of(SDL_Joystick* joystick, bool* by_serial = nullptr) {
         char guid[64];
         SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(joystick), guid, sizeof(guid));
+        const char* serial = SDL_JoystickGetSerial(joystick);
+        if (serial != nullptr && serial[0] != 0 && std::string(serial) != "00-00-00-00-00-00") {
+            if (by_serial != nullptr) {
+                *by_serial = true;
+            }
+            char id[16];
+            std::snprintf(id, sizeof(id), "%04x:%04x", SDL_JoystickGetVendor(joystick), SDL_JoystickGetProduct(joystick));
+            return std::string("serial:") + id + ":" + lower(serial);
+        }
 #if defined(_WIN32)
         const char* path = SDL_JoystickPath(joystick);
         if (path != nullptr && path[0] != 0) {
             return lower(path);
         }
 #endif
-        const char* serial = SDL_JoystickGetSerial(joystick);
-        return std::string(guid) + (serial != nullptr ? std::string(":") + serial : std::string());
+        return std::string(guid);
     }
 
-    inline bool bluetooth(const std::string& key) {
-        return key.find("{00001812-") != std::string::npos || key.find("bth") != std::string::npos;
+    inline bool bluetooth(const std::string& path) {
+        return path.find("{00001812-") != std::string::npos || path.find("bth") != std::string::npos;
     }
 
-    // The game controllers RecompFrontend has opened, a cabled copy of a Bluetooth pad left out.
+    // An NSO Nintendo 64 controller (057e:2019).
+    inline bool is_nso_n64(SDL_GameController* controller) {
+        return controller != nullptr && SDL_GameControllerGetVendor(controller) == 0x057e &&
+               SDL_GameControllerGetProduct(controller) == 0x2019;
+    }
+
+    inline bool is_nso_n64(SDL_JoystickID which) {
+        return is_nso_n64(SDL_GameControllerFromInstanceID(which));
+    }
+
+    // The game controllers RecompFrontend has opened, a cabled copy of a Bluetooth pad left out: by serial where both
+    // have one, else (no serial) a wired pad of the same model as a connected Bluetooth one without a serial. (Before
+    // build-061 any wired pad of a Bluetooth pad's model was left out: one of four NSO controllers charged on its cable
+    // vanished.)
     inline std::vector<Pad> connected() {
         std::vector<Pad> pads;
         std::vector<std::pair<Uint16, Uint16>> wireless;
@@ -284,17 +315,29 @@ namespace collection_controllers {
                 continue;
             }
             SDL_Joystick* joystick = SDL_GameControllerGetJoystick(controller);
-            Pad pad{ key_of(joystick), SDL_JoystickName(joystick) ? SDL_JoystickName(joystick) : "", controller };
+            const char* path = SDL_JoystickPath(joystick);
+            Pad pad{};
+            pad.key = key_of(joystick, &pad.serial);
+            pad.path = path != nullptr ? lower(path) : std::string();
+            pad.name = SDL_JoystickName(joystick) ? SDL_JoystickName(joystick) : "";
+            pad.controller = controller;
             std::pair<Uint16, Uint16> id{ SDL_JoystickGetVendor(joystick), SDL_JoystickGetProduct(joystick) };
-            if (bluetooth(pad.key)) {
-                wireless.push_back(id);
+            if (bluetooth(pad.path)) {
+                if (!pad.serial) {
+                    wireless.push_back(id);
+                }
                 pads.push_back(pad);
             } else {
                 wired.push_back({ pad, id });
             }
         }
         for (auto& [pad, id] : wired) {
-            if (std::find(wireless.begin(), wireless.end(), id) == wireless.end()) {
+            bool copy = false;
+            for (const Pad& other : pads) {
+                copy = copy || (pad.serial && other.key == pad.key);
+            }
+            copy = copy || (!pad.serial && std::find(wireless.begin(), wireless.end(), id) != wireless.end());
+            if (!copy) {
                 pads.push_back(pad);
             }
         }
@@ -443,6 +486,125 @@ namespace collection_controllers {
         fprintf(stderr, "collection: %s\n", text.c_str());
     }
 
+    // ---- The NSO Nintendo 64 controller's buttons, the same in all three games (build-061) ----
+    // SDL reads the NSO N64 controller as a Switch Pro controller by its labels: A and B are A and B, but C-left is X
+    // (the west button), C-up Y, C-right Minus (SDL's Back), C-down ZR (the right trigger), Z is ZL (the left trigger)
+    // and its ZR button the left stick's click (the Linux driver's table agrees). RecompFrontend's defaults are an Xbox
+    // pad's (N64 B on the west button, C on the right stick, Back opening its menu), so on an NSO N64 controller C-left
+    // was B, B was C-right and C-right opened the menu. Every NSO N64 controller's profile is set once to its own
+    // buttons; controller-layouts.txt in the collection's folder lists the profiles done (shared by the three games, as
+    // controls.json is copied between them), so a change made afterwards in Settings stays.
+    inline void set_n64_layout(int profile) {
+        using namespace recompinput;
+        namespace pr = recompinput::profiles;
+        auto put2 = [profile](GameInput input, InputField first, InputField second = InputField{ InputType::None, 0 }) {
+            pr::set_input_binding(profile, input, 0, first);
+            pr::set_input_binding(profile, input, 1, second);
+        };
+        put2(GameInput::A, InputField::controller_digital(SDL_CONTROLLER_BUTTON_A));
+        put2(GameInput::B, InputField::controller_digital(SDL_CONTROLLER_BUTTON_B));
+        put2(GameInput::Z, InputField::controller_analog(SDL_CONTROLLER_AXIS_TRIGGERLEFT, true),
+             InputField::controller_digital(SDL_CONTROLLER_BUTTON_LEFTSTICK));
+        put2(GameInput::L, InputField::controller_digital(SDL_CONTROLLER_BUTTON_LEFTSHOULDER));
+        put2(GameInput::R, InputField::controller_digital(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER));
+        put2(GameInput::START, InputField::controller_digital(SDL_CONTROLLER_BUTTON_START));
+        put2(GameInput::C_UP, InputField::controller_digital(SDL_CONTROLLER_BUTTON_Y));
+        put2(GameInput::C_DOWN, InputField::controller_analog(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, true));
+        put2(GameInput::C_LEFT, InputField::controller_digital(SDL_CONTROLLER_BUTTON_X));
+        put2(GameInput::C_RIGHT, InputField::controller_digital(SDL_CONTROLLER_BUTTON_BACK));
+        put2(GameInput::DPAD_UP, InputField::controller_digital(SDL_CONTROLLER_BUTTON_DPAD_UP));
+        put2(GameInput::DPAD_DOWN, InputField::controller_digital(SDL_CONTROLLER_BUTTON_DPAD_DOWN));
+        put2(GameInput::DPAD_LEFT, InputField::controller_digital(SDL_CONTROLLER_BUTTON_DPAD_LEFT));
+        put2(GameInput::DPAD_RIGHT, InputField::controller_digital(SDL_CONTROLLER_BUTTON_DPAD_RIGHT));
+        put2(GameInput::X_AXIS_NEG, InputField::controller_analog(SDL_CONTROLLER_AXIS_LEFTX, false));
+        put2(GameInput::X_AXIS_POS, InputField::controller_analog(SDL_CONTROLLER_AXIS_LEFTX, true));
+        put2(GameInput::Y_AXIS_POS, InputField::controller_analog(SDL_CONTROLLER_AXIS_LEFTY, false));
+        put2(GameInput::Y_AXIS_NEG, InputField::controller_analog(SDL_CONTROLLER_AXIS_LEFTY, true));
+        // The menus: A accepts; Back (RecompFrontend's west, which the collection menu's filter makes each pad's own
+        // B) as before; the Capture button (SDL's Misc1) opens the menu, not Minus (C-right).
+        put2(GameInput::TOGGLE_MENU, InputField::controller_digital(SDL_CONTROLLER_BUTTON_MISC1));
+        put2(GameInput::ACCEPT_MENU, InputField::controller_digital(SDL_CONTROLLER_BUTTON_A));
+        put2(GameInput::BACK_MENU, InputField::controller_digital(SDL_CONTROLLER_BUTTON_X));
+        put2(GameInput::APPLY_MENU, InputField::controller_digital(SDL_CONTROLLER_BUTTON_START));
+        put2(GameInput::TAB_LEFT_MENU, InputField::controller_digital(SDL_CONTROLLER_BUTTON_LEFTSHOULDER));
+        put2(GameInput::TAB_RIGHT_MENU, InputField::controller_digital(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER));
+    }
+
+    inline std::filesystem::path layouts_path() {
+        std::filesystem::path folder = collection_platform::collection_folder();
+        return folder.empty() ? std::filesystem::path() : folder / "controller-layouts.txt";
+    }
+
+    // Each connected NSO N64 controller's profile not yet given its buttons: given them, and controls.json saved.
+    inline void set_n64_layouts(const std::vector<Pad>& pads) {
+        static std::vector<std::string> done;
+        static bool loaded = false;
+        std::filesystem::path path = layouts_path();
+        if (path.empty()) {
+            return;
+        }
+        if (!loaded) {
+            loaded = true;
+            std::ifstream in(path);
+            std::string line;
+            while (std::getline(in, line)) {
+                if (!line.empty() && line.back() == '\r') {
+                    line.pop_back();
+                }
+                if (!line.empty() && line[0] != '#') {
+                    done.push_back(line);
+                }
+            }
+        }
+        // The connected NSO N64 controllers' profiles, and every stored profile made for one (its key holds the
+        // controller's vendor and product, 1406 and 8217).
+        std::vector<int> profiles;
+        for (const Pad& pad : pads) {
+            if (is_nso_n64(pad.controller)) {
+                profiles.push_back(recompinput::profiles::get_controller_profile_index_from_sdl_controller(pad.controller));
+            }
+        }
+        for (int i = 0; i < recompinput::profiles::get_input_profile_count(); i++) {
+            if (recompinput::profiles::get_input_profile_device(i) == recompinput::InputDevice::Controller &&
+                recompinput::profiles::get_input_profile_key(i).find("_VID_1406_PID_8217_") != std::string::npos) {
+                profiles.push_back(i);
+            }
+        }
+        bool changed = false;
+        for (int profile : profiles) {
+            if (profile < 0) {
+                continue;
+            }
+            std::string key = "n64:" + recompinput::profiles::get_input_profile_key(profile);
+            if (std::find(done.begin(), done.end(), key) != done.end()) {
+                continue;
+            }
+            set_n64_layout(profile);
+            done.push_back(key);
+            changed = true;
+            log_line("NSO N64 controller buttons set: " + key.substr(4));
+        }
+        if (!changed) {
+            return;
+        }
+        recompinput::profiles::save_controls_config(recomp::get_config_path() / "controls.json");
+        std::ofstream out(path, std::ios::trunc);
+        out << "# Mario Party N64 Collection: controller profiles given the collection's button layout once.\n";
+        for (const std::string& key : done) {
+            out << key << '\n';
+        }
+    }
+
+    // A short rumble (build-061): player 1 as the game starts, each player as Assign Controllers takes them.
+    inline void pulse(SDL_GameController* controller, Uint32 ms) {
+        if (controller == nullptr) {
+            return;
+        }
+        int result = SDL_GameControllerRumble(controller, 0xC000, 0xC000, ms);
+        const char* name = SDL_GameControllerName(controller);
+        log_line(std::string("rumble ") + (name ? name : "?") + (result == 0 ? "" : std::string(" not taken: ") + SDL_GetError()));
+    }
+
     // ---- The players' slots (build-060) ----
     // As on a console: each controller that connects takes the first free player slot (the first never used, or one
     // whose controller has gone), and keeps it. A controller that goes leaves its slot empty ("Player N: Disconnected");
@@ -455,6 +617,7 @@ namespace collection_controllers {
     inline std::vector<std::string> slot_keys;            // slot i's controller (its key), up to four
     inline std::array<std::string, players> slot_names;  // the controller's name per slot, "" when empty
     inline std::atomic<int> connected_slots{0};          // which of players 1-4 have a controller (bit 0 = player 1)
+    inline bool handed_over = false;                     // started by another game of the collection (its slots)
 
     inline std::string slot_name(int p) {
         std::lock_guard guard(slots_lock);
@@ -514,6 +677,7 @@ namespace collection_controllers {
         if (time > 0 && age >= 0 && age < 120) {
             std::lock_guard guard(slots_lock);
             slot_keys = keys;
+            handed_over = true;
             for (size_t i = 0; i < names.size(); i++) {
                 slot_names[i] = names[i];
             }
@@ -528,6 +692,10 @@ namespace collection_controllers {
         bool first = true;
         int live = 0;            // connected_slots at the last look
         int waited = 0;          // steps waited at the start for the last game's controllers
+        bool pulsed = false;     // player 1's rumble at the start done
+        std::vector<std::string> seen;                // Reassign: the controllers there (a new one joins)
+        std::vector<SDL_GameController*> joined;      // Reassign: each player's controller so far
+        std::vector<std::string> benched;             // controllers left out by Reassign, until switched off and on
         std::deque<std::string> messages;
         std::vector<std::pair<SDL_GameController*, int>> lights;  // each pad's player number at the last change
         int light_ticks = -1;  // steps since the lights changed (-1: all sent)
@@ -537,19 +705,89 @@ namespace collection_controllers {
         return "Player " + std::to_string(p + 1) + " Controller";
     }
 
-    inline void step(State& state) {
-        if (recompinput::playerassignment::is_active()) {
+    // Assign Controllers' Reassign, as a Switch's Change Grip/Order (build-061): every controller's lights go out, then
+    // each player in turn presses a button (or switches a controller on, which joins it at once) and their controller
+    // lights up as that player and gives a short rumble, there and then.
+    inline void reassigning(State& state, const std::vector<Pad>& pads) {
+        namespace rp = recompinput::players;
+        if (!state.assigning) {
             state.assigning = true;
-            return;  // Assign Controllers is reassigning: the players' choice, read once it is confirmed.
+            state.seen.clear();
+            for (const Pad& pad : pads) {
+                state.seen.push_back(pad.key);
+                SDL_GameControllerSetPlayerIndex(pad.controller, -1);
+            }
+            state.joined.assign(players, nullptr);
+            state.light_ticks = -1;
+            log_line("reassign: all lights off; each player presses a button or switches a controller on");
         }
+        // A controller gone is forgotten, so switched on again it joins.
+        state.seen.erase(std::remove_if(state.seen.begin(), state.seen.end(),
+                                        [&](const std::string& key) {
+                                            return std::none_of(pads.begin(), pads.end(),
+                                                                [&](const Pad& pad) { return pad.key == key; });
+                                        }),
+                         state.seen.end());
+        // A controller switched on: a press of its left stick (a button no menu uses) joins it.
+        for (const Pad& pad : pads) {
+            if (std::find(state.seen.begin(), state.seen.end(), pad.key) != state.seen.end()) {
+                continue;
+            }
+            state.seen.push_back(pad.key);
+            SDL_Event press{};
+            press.type = SDL_CONTROLLERBUTTONDOWN;
+            press.cbutton.which = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad.controller));
+            press.cbutton.button = SDL_CONTROLLER_BUTTON_LEFTSTICK;
+            press.cbutton.state = SDL_PRESSED;
+            SDL_PushEvent(&press);
+            press.type = SDL_CONTROLLERBUTTONUP;
+            press.cbutton.state = SDL_RELEASED;
+            SDL_PushEvent(&press);
+            log_line("reassign: " + pad.name + " switched on, joining");
+        }
+        // Each player as they join: lit and a rumble.
+        for (int i = 0; i < players; i++) {
+            SDL_GameController* controller = rp::get_player_is_assigned(i, true) ? rp::get_player(i, true).controller : nullptr;
+            if (controller == state.joined[i]) {
+                continue;
+            }
+            state.joined[i] = controller;
+            if (controller != nullptr) {
+                SDL_GameControllerSetPlayerIndex(controller, -1);
+                SDL_GameControllerSetPlayerIndex(controller, i);
+                pulse(controller, 200);
+                const char* name = SDL_GameControllerName(controller);
+                log_line("reassign: player " + std::to_string(i + 1) + " " + (name ? name : "?"));
+            }
+        }
+        // The lights as they stand, so none is sent again once the players are confirmed.
+        state.lights.clear();
+        for (const Pad& pad : pads) {
+            int index = -1;
+            for (int i = 0; i < players; i++) {
+                if (state.joined[i] == pad.controller) {
+                    index = i;
+                }
+            }
+            state.lights.push_back({pad.controller, index});
+        }
+    }
+
+    inline void step(State& state) {
         std::vector<Pad> pads = connected();
+        set_n64_layouts(pads);
+        if (recompinput::playerassignment::is_active()) {
+            reassigning(state, pads);
+            return;
+        }
         std::vector<SDL_GameController*> now = current_players();
         std::unique_lock guard(slots_lock);
 
-        // Players assigned by hand: the slots become theirs.
+        // Players assigned by hand (Reassign confirmed, or given up): the slots become theirs, and a controller that
+        // didn't join stays out (as a Switch's) until it is switched off and on again or Reassign is used again.
         bool by_hand = state.assigning;
         state.assigning = false;
-        if (!state.first && by_hand && now != state.applied) {
+        if (by_hand) {
             slot_keys.clear();
             for (SDL_GameController* controller : now) {
                 std::string key;
@@ -560,8 +798,22 @@ namespace collection_controllers {
                 }
                 slot_keys.push_back(key);
             }
+            state.benched.clear();
+            for (const Pad& pad : pads) {
+                if (std::find(now.begin(), now.end(), pad.controller) == now.end()) {
+                    state.benched.push_back(pad.key);
+                }
+            }
             state.applied = now;
+            log_line("reassign: " + std::to_string(now.size()) + " players, " + std::to_string(state.benched.size()) +
+                     " controllers left out");
         }
+        state.benched.erase(std::remove_if(state.benched.begin(), state.benched.end(),
+                                           [&](const std::string& key) {
+                                               return std::none_of(pads.begin(), pads.end(),
+                                                                   [&](const Pad& pad) { return pad.key == key; });
+                                           }),
+                            state.benched.end());
 
         // Each slot's controller, if connected; then the controllers in no slot, each to the first free one.
         std::vector<int> slot_pad(slot_keys.size(), -1);
@@ -585,7 +837,7 @@ namespace collection_controllers {
             return;
         }
         for (size_t j = 0; j < pads.size(); j++) {
-            if (placed[j]) {
+            if (placed[j] || std::find(state.benched.begin(), state.benched.end(), pads[j].key) != state.benched.end()) {
                 continue;
             }
             size_t free_slot = slot_keys.size();
@@ -633,6 +885,14 @@ namespace collection_controllers {
             }
         }
         state.applied = current_players();
+        // Player 1's controller rumbles once as the game starts (not when another game of the collection started this
+        // one): whoever holds it has the Mushroom Village's menus.
+        if (!state.pulsed && !state.applied.empty() && state.applied[0] != nullptr) {
+            state.pulsed = true;
+            if (!handed_over) {
+                pulse(state.applied[0], 400);
+            }
+        }
 
         // Status and names (the collection menu's controllers window).
         int live = 0;

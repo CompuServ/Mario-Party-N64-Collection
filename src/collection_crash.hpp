@@ -5,7 +5,8 @@
 // long runs: the line says when, which program, the build (BUILD.txt's first line, beside the launcher), the exception
 // and where (module + offset, read against that build's .pdb, kept in bin\build-NNN\pdb). The paths are worked out at
 // start, so the handler itself only formats and writes. dbghelp.dll is loaded only when a crash comes. Included by
-// collection_mp1.cpp and collection_game.cpp; starts itself (`started`), like collection_controllers.hpp.
+// collection_mp1.cpp and collection_game.cpp; starts itself (`started`), like collection_controllers.hpp. From build-061
+// it is put back on top of the recomp's own crash report once the game is up (chain), and passes crashes on to it.
 
 #ifdef _WIN32
 #include <windows.h>
@@ -29,6 +30,10 @@ namespace collection_crash {
     using WriteDump = decltype(&MiniDumpWriteDump);
     constexpr MINIDUMP_TYPE dump_type =
         (MINIDUMP_TYPE)(MiniDumpWithIndirectlyReferencedMemory | MiniDumpScanMemory | MiniDumpWithThreadInfo);
+
+    // The handler that was there when chain() put this one on top (the recomp's own crash report, build-061), called
+    // after the collection's line and dump are written.
+    inline LPTOP_LEVEL_EXCEPTION_FILTER previous = nullptr;
 
     inline LONG WINAPI on_crash(EXCEPTION_POINTERS* info) {
         static volatile LONG once = 0;
@@ -82,7 +87,17 @@ namespace collection_crash {
             WriteFile(log, line, (DWORD)strlen(line), &written, nullptr);
             CloseHandle(log);
         }
-        return EXCEPTION_CONTINUE_SEARCH;
+        return previous != nullptr ? previous(info) : EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    // Upstream's recomps install their own crash report in main (from their v0.2.43-v0.2.62), which replaced this
+    // handler, set as the program starts: called once the game is up (collection_controllers' thread), this one goes
+    // back on top and passes each crash on to theirs.
+    inline void chain() {
+        LPTOP_LEVEL_EXCEPTION_FILTER was = SetUnhandledExceptionFilter(on_crash);
+        if (was != on_crash) {
+            previous = was;
+        }
     }
 
     inline void start() {

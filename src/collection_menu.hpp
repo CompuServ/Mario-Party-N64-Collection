@@ -65,6 +65,7 @@
 #include "ultramodern/ultramodern.hpp"
 
 #include "collection_controllers.hpp"
+#include "collection_crash.hpp"
 #include "collection_platform.hpp"
 
 namespace recompui {
@@ -102,8 +103,11 @@ namespace collection_menu {
         commands.push_back(c);
     }
 
-    inline bool is_menu_button(Uint8 button) {
-        return button == SDL_CONTROLLER_BUTTON_MISC1 || button == SDL_CONTROLLER_BUTTON_BACK;
+    // The menu's buttons on a pad: Star/Capture (SDL's Misc1), and Back/View/Select, except on an NSO N64 controller,
+    // whose Back is its C-right button (build-061).
+    inline bool is_menu_button(Uint8 button, SDL_JoystickID which) {
+        return button == SDL_CONTROLLER_BUTTON_MISC1 ||
+               (button == SDL_CONTROLLER_BUTTON_BACK && !collection_controllers::is_nso_n64(which));
     }
 
     // Keys and buttons as one number for held_pick / held_close: controller buttons 1..255, keys 0x10000 + scancode.
@@ -170,12 +174,12 @@ namespace collection_menu {
         case SDL_CONTROLLERBUTTONDOWN: {
             Uint8 b = event->cbutton.button;
             Uint8 own_b = b_button(event->cbutton.which);
-            if (!open && assign_waiting.load() && (b == own_b || is_menu_button(b))) {
+            if (!open && assign_waiting.load() && (b == own_b || is_menu_button(b, event->cbutton.which))) {
                 held_assign_close = button_code(b);
                 return 0;
             }
             if (!open) {
-                if (is_menu_button(b) && !others_capturing.load() && ultramodern::is_game_started()) {
+                if (is_menu_button(b, event->cbutton.which) && !others_capturing.load() && ultramodern::is_game_started()) {
                     held_close = 0;
                     held_pick = 0;
                     push(Toggle);
@@ -187,8 +191,9 @@ namespace collection_menu {
                     // does nothing there.
                     if (b == own_b) {
                         event->cbutton.button = SDL_CONTROLLER_BUTTON_X;
-                    } else if (b == SDL_CONTROLLER_BUTTON_X) {
-                        return 0;
+                    } else if (b == SDL_CONTROLLER_BUTTON_X ||
+                               (b == SDL_CONTROLLER_BUTTON_BACK && collection_controllers::is_nso_n64(event->cbutton.which))) {
+                        return 0;  // (an NSO N64 controller's C-right: not RecompFrontend's menu toggle)
                     }
                 }
                 return 1;
@@ -203,7 +208,7 @@ namespace collection_menu {
                 push(Right);
             } else if (b == SDL_CONTROLLER_BUTTON_A) {
                 held_pick = button_code(b);
-            } else if (b == own_b || is_menu_button(b)) {
+            } else if (b == own_b || is_menu_button(b, event->cbutton.which)) {
                 held_close = button_code(b);
             }
             return 0;
@@ -220,7 +225,8 @@ namespace collection_menu {
                     Uint8 own_b = b_button(event->cbutton.which);
                     if (b == own_b) {
                         event->cbutton.button = SDL_CONTROLLER_BUTTON_X;
-                    } else if (b == SDL_CONTROLLER_BUTTON_X) {
+                    } else if (b == SDL_CONTROLLER_BUTTON_X ||
+                               (b == SDL_CONTROLLER_BUTTON_BACK && collection_controllers::is_nso_n64(event->cbutton.which))) {
                         return 0;
                     }
                 }
@@ -249,6 +255,9 @@ namespace collection_menu {
                                                                 : sticks[event->caxis.which].x;
                 was = state;
                 now = stick_state(event->caxis.value, was);
+                if (!open && now != 0 && was != 0 && now != was) {
+                    now = 0;  // straight across: let go first (below), the next event goes out the other way
+                }
                 state = now;
             }
             if (open) {
@@ -268,7 +277,10 @@ namespace collection_menu {
                     return 0;
                 }
                 if (now == 0) {
-                    event->caxis.value = 0;
+                    // Let go, on the side it was pushed (build-061): RecompFrontend stops its held key's repeat only
+                    // when the value it lets go at names the same direction, and 0 counts as down/right, so a stick let
+                    // go from up or left kept repeating (build-060 sent 0: the phantom moves in Settings).
+                    event->caxis.value = was < 0 ? -1 : 1;
                 }
             }
             return 1;
@@ -767,6 +779,9 @@ namespace collection_menu {
         menu.make();
         Status status;
         status.make();
+#ifdef _WIN32
+        collection_crash::chain();  // over the recomp's own crash report, installed in its main
+#endif
         close_settings_on_back();
         rename_assign_title();
         SDL_SetEventFilter(filter, nullptr);
