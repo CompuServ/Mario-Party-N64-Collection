@@ -29,12 +29,18 @@
 // titled "Assign Controllers", and its B (or Star, Back, Escape) before Reassign goes straight back to the menu
 // (RecompFrontend's first B only moved the focus to Keep players).
 //
+// build-062: the mouse and touch screens work the menu and its questions (pointing highlights, a click or tap picks);
+// closing the window shows Quit Game's question at once (the list showed first, for the logo's fade); the filter goes
+// in as the game starts, so RecompFrontend's own quit prompt is never reached; during Reassign a controller's joining
+// press is its left-stick click only, so it can't also press Assign Controllers' buttons.
+//
 // How: an SDL event filter (SDL_SetEventFilter; RecompFrontend sets none on the desktop) sees each controller and key
 // event as SDL takes it in, before RecompFrontend's handler: it swallows the menu's buttons and, while the menu is up,
 // every controller and key event, and only records them; this header's thread does all of the interface's work (its
 // own recompui context, which captures input so the game's is off meanwhile). Included by collection_mp1.cpp and
 // collection_game.cpp, which set `restart` and `before_quit`; starts itself (`started`), like collection_controllers.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -60,6 +66,7 @@
 #include "elements/ui_element.h"
 #include "elements/ui_label.h"
 #include "elements/ui_image.h"
+#include "elements/ui_clickable.h"
 #include "elements/ui_modal.h"
 #include "composites/ui_assign_players_modal.h"
 #include "ultramodern/ultramodern.hpp"
@@ -86,6 +93,9 @@ namespace collection_menu {
 
     // What the filter records for the thread.
     enum Command { None, Toggle, Up, Down, Left, Right, Pick, Close, CloseAssign, AskQuit };
+    // The mouse or a touch (build-062), with the item or answer's number added: pointed at (it is highlighted) and
+    // clicked or tapped (it is picked).
+    constexpr int HoverItem = 100, ClickItem = 200, HoverAnswer = 300, ClickAnswer = 400;
 
     inline std::atomic<bool> shown{false};          // the menu is up (set by the thread)
     inline std::atomic<bool> others_capturing{false};  // another menu takes input (the thread's last look)
@@ -93,12 +103,12 @@ namespace collection_menu {
     inline std::atomic<bool> assign_waiting{false};
     inline std::atomic<int> held_assign_close{0};
     inline std::mutex commands_lock;
-    inline std::deque<Command> commands;
+    inline std::deque<int> commands;
     // The button or key whose release picks or closes (0 none); set at its press.
     inline std::atomic<int> held_pick{0};
     inline std::atomic<int> held_close{0};
 
-    inline void push(Command c) {
+    inline void push(int c) {
         std::lock_guard lock(commands_lock);
         commands.push_back(c);
     }
@@ -151,6 +161,29 @@ namespace collection_menu {
     // Set at a window close that is asking first, so the SDL_QUIT SDL sends after it is held back too.
     inline std::atomic<bool> closing{false};
 
+    // Reassign (build-062): a controller that hasn't joined yet joins with whatever it presses, and that press would
+    // also work Assign Controllers' buttons once one player has joined (a second player joining with A confirmed the
+    // first alone, with B cancelled it). Its presses are made its left-stick click, which joins it and no menu reads,
+    // and its stick is kept from the menu until it has joined.
+    inline bool has_joined(SDL_JoystickID which) {
+        namespace rp = recompinput::players;
+        SDL_GameController* controller = SDL_GameControllerFromInstanceID(which);
+        for (int i = 0; i < 4; i++) {
+            if (rp::get_player_is_assigned(i, true) && rp::get_player(i, true).controller == controller) {
+                return true;
+            }
+        }
+        return false;
+    }
+    inline std::vector<std::pair<SDL_JoystickID, Uint8>> joining_presses;  // (under sticks_lock)
+
+    // When the mouse (or a finger) last moved or pressed: pointing highlights a row only just after that, so a cursor
+    // left where a row comes up doesn't move a controller's highlight as the menu opens.
+    inline std::atomic<Uint32> last_pointer{0};
+    inline bool pointer_recent() {
+        return SDL_GetTicks() - last_pointer.load() < 500;
+    }
+
     inline int SDLCALL filter(void*, SDL_Event* event) {
         bool open = shown.load();
         // RecompFrontend's own menus are up (Settings, the launcher screen) and nothing is being bound or assigned:
@@ -158,6 +191,12 @@ namespace collection_menu {
         bool their_menu = !open && others_capturing.load() && !assign_waiting.load() &&
                           !recompinput::binding::is_binding() && !recompinput::playerassignment::is_active();
         switch (event->type) {
+        case SDL_MOUSEMOTION:
+        case SDL_MOUSEBUTTONDOWN:
+        case SDL_FINGERDOWN:
+        case SDL_FINGERMOTION:
+            last_pointer = SDL_GetTicks();
+            return 1;
         case SDL_WINDOWEVENT:
             // The window's close button, Alt+F4, the taskbar's Close window: the collection menu's Quit Game question
             // (build-060), as the menu's own Quit Game asks. Before the game has started, closing just quits.
@@ -174,6 +213,12 @@ namespace collection_menu {
         case SDL_CONTROLLERBUTTONDOWN: {
             Uint8 b = event->cbutton.button;
             Uint8 own_b = b_button(event->cbutton.which);
+            if (!open && recompinput::playerassignment::is_active() && !has_joined(event->cbutton.which)) {
+                std::lock_guard lock(sticks_lock);
+                joining_presses.push_back({event->cbutton.which, b});
+                event->cbutton.button = SDL_CONTROLLER_BUTTON_LEFTSTICK;
+                return 1;
+            }
             if (!open && assign_waiting.load() && (b == own_b || is_menu_button(b, event->cbutton.which))) {
                 held_assign_close = button_code(b);
                 return 0;
@@ -215,6 +260,16 @@ namespace collection_menu {
         }
         case SDL_CONTROLLERBUTTONUP: {
             Uint8 b = event->cbutton.button;
+            {
+                std::lock_guard lock(sticks_lock);
+                auto press = std::find(joining_presses.begin(), joining_presses.end(),
+                                       std::pair<SDL_JoystickID, Uint8>{event->cbutton.which, b});
+                if (press != joining_presses.end()) {
+                    joining_presses.erase(press);
+                    event->cbutton.button = SDL_CONTROLLER_BUTTON_LEFTSTICK;
+                    return 1;  // the joining press's release, as its press went
+                }
+            }
             if (!open && held_assign_close.load() == button_code(b)) {
                 held_assign_close = 0;
                 push(CloseAssign);
@@ -244,6 +299,9 @@ namespace collection_menu {
         }
         case SDL_CONTROLLERAXISMOTION: {
             Uint8 axis = event->caxis.axis;
+            if (!open && recompinput::playerassignment::is_active() && !has_joined(event->caxis.which)) {
+                return 0;  // not joined yet: its stick moves nothing in Assign Controllers
+            }
             if (axis != SDL_CONTROLLER_AXIS_LEFTX && axis != SDL_CONTROLLER_AXIS_LEFTY) {
                 return open ? 0 : 1;
             }
@@ -431,6 +489,7 @@ namespace collection_menu {
             context = create_context();
             context.open();
             Element* root = context.get_root_element();
+            root->set_pointer_events(PointerEvents::None);  // build-062: the mouse passes through to the menu below
             Element* box = context.create_element<Element>(root);
             box->set_position(Position::Absolute);
             box->set_bottom(28.0f);
@@ -496,6 +555,19 @@ namespace collection_menu {
             }
         }
 
+        // Back over the menu: a click or tap brings the document clicked (the menu's, with its dimming layer) to the
+        // front (build-062).
+        void raise() {
+            if (!visible) {
+                return;
+            }
+            context.open();
+            if (Rml::ElementDocument* doc = context.get_document()) {
+                doc->PullToFront();
+            }
+            context.close();
+        }
+
         // Shown or hidden as asked, repainted when a controller comes or goes.
         void update(bool want) {
             if (want != visible) {
@@ -512,6 +584,28 @@ namespace collection_menu {
                 context.close();
             }
         }
+    };
+
+    // A row the mouse or a touch works (build-062): pointing at it highlights it, a click or tap picks it (as A would
+    // on it). Touches come as the mouse's (SDL's default). RecompFrontend's interface thread calls process_event; it
+    // only leaves a command for the menu's thread.
+    class PointRow : public recompui::Clickable {
+        int hover;
+        int click;
+
+    protected:
+        void process_event(const recompui::Event& e) override {
+            recompui::Clickable::process_event(e);
+            if (e.type == recompui::EventType::Hover && std::get<recompui::EventHover>(e.variant).active) {
+                push(hover);
+            } else if (e.type == recompui::EventType::Click) {
+                push(click);
+            }
+        }
+
+    public:
+        PointRow(recompui::ResourceId rid, recompui::Element* parent, int hover, int click)
+            : recompui::Clickable(rid, parent), hover(hover), click(click) {}
     };
 
     constexpr auto fade_time = std::chrono::milliseconds(250);
@@ -605,7 +699,7 @@ namespace collection_menu {
             list->set_gap(6.0f);
             list->set_min_width(380.0f);
             for (int i = 0; i < item_count; i++) {
-                Element* row = context.create_element<Element>(list);
+                Element* row = context.create_element<PointRow>(list, HoverItem + i, ClickItem + i);
                 style_row(row);
                 rows[i] = row;
                 labels[i] = context.create_element<Label>(row, item_names[i], LabelStyle::Large);
@@ -626,7 +720,7 @@ namespace collection_menu {
             answers->set_gap(24.0f);
             const char* answer_names[2] = {"Yes", "No"};
             for (int i = 0; i < 2; i++) {
-                Element* row = context.create_element<Element>(answers);
+                Element* row = context.create_element<PointRow>(answers, HoverAnswer + i, ClickAnswer + i);
                 style_row(row);
                 row->set_min_width(140.0f);
                 answer_rows[i] = row;
@@ -644,7 +738,7 @@ namespace collection_menu {
             paint();
             context.close();
             context.set_captures_input(true);
-            context.set_captures_mouse(false);
+            context.set_captures_mouse(true);  // build-062: the mouse and touch screens too
         }
 
         // Everything as it stands now. Context open.
@@ -702,11 +796,14 @@ namespace collection_menu {
             }
         }
 
-        void show(int item) {
+        // Up on an item, or straight on an item's question (`asking`; build-062: closing the window showed the list
+        // for the logo's fade before the question).
+        void show(int item, int asking = -1) {
             restart_available = restart() && (!can_restart() || can_restart()());
             held_pick = 0;
             held_close = 0;
-            confirming = -1;
+            confirming = asking;
+            answer = 1;
             from_close = false;
             selected = item;
             context.open();
@@ -771,6 +868,13 @@ namespace collection_menu {
 
     inline void run() {
         using namespace std::chrono_literals;
+        // The filter goes in as soon as the game starts (build-062): until then (the interface's first moments and
+        // the menu being made) the window's close button and Alt+F4 reached RecompFrontend's own "Are you sure you
+        // want to quit?". What it records meanwhile waits for the menu.
+        while (!collection_controllers::interface_ready() && !ultramodern::is_game_started()) {
+            std::this_thread::sleep_for(10ms);
+        }
+        SDL_SetEventFilter(filter, nullptr);
         while (!collection_controllers::interface_ready()) {
             std::this_thread::sleep_for(100ms);
         }
@@ -784,7 +888,6 @@ namespace collection_menu {
 #endif
         close_settings_on_back();
         rename_assign_title();
-        SDL_SetEventFilter(filter, nullptr);
         fprintf(stderr, "collection menu: ready (restart %d)\n", (int)(bool)restart());
         fflush(stderr);
 
@@ -803,7 +906,7 @@ namespace collection_menu {
                 rename_assign_title();  // its text is there only once the window has been drawn
             }
 
-            std::deque<Command> now;
+            std::deque<int> now;
             {
                 std::lock_guard lock(commands_lock);
                 now.swap(commands);
@@ -819,13 +922,14 @@ namespace collection_menu {
                 }
                 away_from = -1;
                 if (!shown.load()) {
-                    menu.show(Quit);
+                    menu.show(Quit, Quit);
                     menu.from_close = true;
+                } else {
+                    menu.ask(Quit);
                 }
-                menu.ask(Quit);
             };
             if (away_from >= 0) {
-                for (Command c : now) {
+                for (int c : now) {
                     // B in Assign Controllers (before Reassign): back to the menu.
                     if (c == CloseAssign && assign_waiting.load()) {
                         close_assign();
@@ -845,7 +949,7 @@ namespace collection_menu {
                 }
                 continue;
             }
-            for (Command c : now) {
+            for (int c : now) {
                 if (c == AskQuit) {
                     if (!(menu.confirming == Quit && shown.load())) {
                         ask_on_close();
@@ -864,6 +968,29 @@ namespace collection_menu {
                         menu.show(Continue);
                     }
                     continue;
+                }
+                if (c >= HoverItem) {
+                    // The mouse or a touch: the row pointed at is highlighted; a click or tap picks it.
+                    int kind = c / 100 * 100;
+                    int index = c % 100;
+                    bool on_answer = kind == HoverAnswer || kind == ClickAnswer;
+                    if (on_answer != (menu.confirming >= 0)) {
+                        continue;  // from the list or question no longer shown
+                    }
+                    if ((kind == HoverItem || kind == HoverAnswer) && !pointer_recent()) {
+                        continue;  // the cursor only was there as the rows came up
+                    }
+                    if (on_answer && menu.answer != index) {
+                        menu.answer = index;
+                        menu.repaint();
+                    } else if (!on_answer && menu.selected != index) {
+                        menu.select(index);
+                    }
+                    if (kind == HoverItem || kind == HoverAnswer) {
+                        continue;
+                    }
+                    status.raise();
+                    c = Pick;
                 }
                 if (menu.confirming >= 0) {
                     // The question: Left/Right (or Up/Down) between Yes and No; B, Star, Back or Escape is No.

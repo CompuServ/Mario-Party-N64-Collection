@@ -46,6 +46,7 @@
 #include <vector>
 
 #include <SDL.h>
+#include <SDL_hidapi.h>
 
 #include "recompui/recompui.h"
 #include "ultramodern/ultramodern.hpp"
@@ -283,8 +284,11 @@ namespace collection_controllers {
         return std::string(guid);
     }
 
+    // (Windows paths: Bluetooth LE HID {00001812-...}, classic Bluetooth HID {00001124-...}, as the NSO and Switch
+    // controllers are (build-062: missed before), or a "bth" device.)
     inline bool bluetooth(const std::string& path) {
-        return path.find("{00001812-") != std::string::npos || path.find("bth") != std::string::npos;
+        return path.find("{00001812-") != std::string::npos || path.find("{00001124-") != std::string::npos ||
+               path.find("bth") != std::string::npos;
     }
 
     // An NSO Nintendo 64 controller (057e:2019).
@@ -431,6 +435,7 @@ namespace collection_controllers {
             context = create_context();
             context.open();
             Element* root = context.get_root_element();
+            root->set_pointer_events(PointerEvents::None);  // build-062: the mouse passes through to the menu below
             box = context.create_element<Element>(root);
             box->set_position(Position::Absolute);
             box->set_top(24.0f);
@@ -605,6 +610,96 @@ namespace collection_controllers {
         log_line(std::string("rumble ") + (name ? name : "?") + (result == 0 ? "" : std::string(" not taken: ") + SDL_GetError()));
     }
 
+    // A controller's Bluetooth address from its serial, where SDL's serial is that address (Switch and NSO
+    // controllers, PlayStation's: "e4-17-d8-b0-4f-a1"); 0 where it isn't one.
+    inline unsigned long long bluetooth_address(SDL_Joystick* joystick) {
+        const char* serial = SDL_JoystickGetSerial(joystick);
+        if (serial == nullptr) {
+            return 0;
+        }
+        unsigned long long address = 0;
+        int digits = 0;
+        for (const char* c = serial; *c != 0; c++) {
+            if (std::isxdigit((unsigned char)*c)) {
+                int v = std::isdigit((unsigned char)*c) ? *c - '0' : (std::tolower((unsigned char)*c) - 'a' + 10);
+                address = (address << 4) | (unsigned long long)v;
+                digits++;
+            } else if (*c != '-' && *c != ':') {
+                return 0;
+            }
+        }
+        return digits == 12 && address != 0 ? address : 0;
+    }
+
+    // A controller on Bluetooth switched off, as a Switch's Change Grip/Order does (build-062): the link dropped, the
+    // pairing kept, so it connects again at a press of its buttons (and its lights go out meanwhile). On Windows the
+    // Bluetooth stack is asked to disconnect it (IOCTL_BTH_DISCONNECT_DEVICE on the radio, bthprops loaded at need);
+    // elsewhere a Nintendo pad is sent the Switch's "set HCI state: disconnect" (subcommand 0x06, 0x00), which the NSO
+    // N64 controllers were found to ignore. Over a cable, or with no address, it isn't sent (false): lights cleared only.
+    inline bool switch_off(const Pad& pad) {
+        SDL_Joystick* joystick = SDL_GameControllerGetJoystick(pad.controller);
+        if (joystick == nullptr) {
+            return false;
+        }
+        unsigned long long address = bluetooth_address(joystick);
+        if (!bluetooth(pad.path) || address == 0) {
+            log_line("reassign: " + pad.name + " not on Bluetooth, lights cleared only");
+            return false;
+        }
+#ifdef _WIN32
+        struct FindParams {
+            DWORD size;
+        };
+        using FindFirstRadio = HANDLE(WINAPI*)(FindParams*, HANDLE*);
+        using FindRadioClose = BOOL(WINAPI*)(HANDLE);
+        static HMODULE bthprops = LoadLibraryW(L"bthprops.cpl");
+        auto find_first = bthprops ? (FindFirstRadio)(void*)GetProcAddress(bthprops, "BluetoothFindFirstRadio") : nullptr;
+        auto find_close = bthprops ? (FindRadioClose)(void*)GetProcAddress(bthprops, "BluetoothFindRadioClose") : nullptr;
+        if (find_first == nullptr || find_close == nullptr) {
+            log_line("reassign: " + pad.name + " not switched off (no Bluetooth library)");
+            return false;
+        }
+        FindParams params{sizeof(FindParams)};
+        HANDLE radio = nullptr;
+        HANDLE find = find_first(&params, &radio);
+        if (find == nullptr) {
+            log_line("reassign: " + pad.name + " not switched off (no Bluetooth radio)");
+            return false;
+        }
+        find_close(find);
+        constexpr DWORD ioctl_bth_disconnect_device = 0x41000C;
+        DWORD returned = 0;
+        BOOL ok = DeviceIoControl(radio, ioctl_bth_disconnect_device, &address, sizeof(address), nullptr, 0, &returned,
+                                  nullptr);
+        DWORD error = GetLastError();
+        CloseHandle(radio);
+        log_line("reassign: " + pad.name + (ok ? " switched off" : " not switched off (error " + std::to_string(error) + ")"));
+        return ok != FALSE;
+#else
+        if (SDL_JoystickGetVendor(joystick) != 0x057e) {
+            return false;
+        }
+        const char* path = SDL_JoystickPath(joystick);
+        SDL_hid_device* device = path != nullptr ? SDL_hid_open_path(path, SDL_FALSE) : nullptr;
+        if (device == nullptr) {
+            log_line("reassign: " + pad.name + " not switched off");
+            return false;
+        }
+        // Output report 0x01: packet number, the rumble's neutral 8 bytes, the subcommand and its argument; 49 bytes
+        // on Bluetooth, as SDL's own driver writes.
+        Uint8 packet[49] = {};
+        packet[0] = 0x01;
+        const Uint8 neutral[8] = {0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40};
+        std::copy(std::begin(neutral), std::end(neutral), packet + 2);
+        packet[10] = 0x06;
+        packet[11] = 0x00;
+        int written = SDL_hid_write(device, packet, sizeof(packet));
+        SDL_hid_close(device);
+        log_line("reassign: " + pad.name + (written > 0 ? " switched off" : " not switched off (write failed)"));
+        return written > 0;
+#endif
+    }
+
     // ---- The players' slots (build-060) ----
     // As on a console: each controller that connects takes the first free player slot (the first never used, or one
     // whose controller has gone), and keeps it. A controller that goes leaves its slot empty ("Player N: Disconnected");
@@ -713,13 +808,18 @@ namespace collection_controllers {
         if (!state.assigning) {
             state.assigning = true;
             state.seen.clear();
+            // Lights cleared, then each controller on Bluetooth switched off (build-062: clearing the lights alone
+            // left them lit); each one goes from the list as it drops, so switched on again it joins.
             for (const Pad& pad : pads) {
                 state.seen.push_back(pad.key);
                 SDL_GameControllerSetPlayerIndex(pad.controller, -1);
             }
+            for (const Pad& pad : pads) {
+                switch_off(pad);
+            }
             state.joined.assign(players, nullptr);
             state.light_ticks = -1;
-            log_line("reassign: all lights off; each player presses a button or switches a controller on");
+            log_line("reassign: all controllers off; each player switches theirs on or presses a button");
         }
         // A controller gone is forgotten, so switched on again it joins.
         state.seen.erase(std::remove_if(state.seen.begin(), state.seen.end(),
@@ -759,6 +859,19 @@ namespace collection_controllers {
                 const char* name = SDL_GameControllerName(controller);
                 log_line("reassign: player " + std::to_string(i + 1) + " " + (name ? name : "?"));
             }
+        }
+        // The menu's controllers window meanwhile (build-062): only the players joined so far are connected.
+        {
+            std::lock_guard guard(slots_lock);
+            int live = 0;
+            for (int i = 0; i < players; i++) {
+                if (state.joined[i] != nullptr) {
+                    live |= 1 << i;
+                    const char* name = SDL_GameControllerName(state.joined[i]);
+                    slot_names[i] = name ? name : "";
+                }
+            }
+            connected_slots = live;
         }
         // The lights as they stand, so none is sent again once the players are confirmed.
         state.lights.clear();

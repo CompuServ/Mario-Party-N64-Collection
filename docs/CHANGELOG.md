@@ -4,6 +4,14 @@ Mario Party N64 Collection joins the recompilations of Mario Party 1, 2 and 3 in
 
 Every test version is a numbered build (build-001, build-002, and so on). A star (★) marks a milestone build. An alpha is a build that was released to testers; its alpha number is shown in brackets. Newest builds are first. This list covers what a player would notice. `BUILDS.md` has the technical detail for each build.
 
+## build-062
+
+- Assign Controllers' Reassign now really switches the controllers off, like the Switch's "Change Grip/Order": every Bluetooth controller (Switch Online N64, Pro Controller, Joy-Con, PlayStation) disconnects and its lights go out; it stays paired. Each player switches theirs back on (press a button) in turn, and it lights up as their player number and rumbles. Wired and other controllers have their lights cleared and join with any button. While you wait, the status bar shows only the players who have joined.
+- Fixed Reassign ending early: once player 1 had joined, the next player's button also pressed the screen's buttons (A confirmed with one player, B cancelled). A controller's first press now only joins it.
+- Closing the window (its close button or Alt+F4) shows the collection's "Would you like to Quit the game?" question straight away, without the menu flashing up first, and from the very start of the game. The recompilation's own "Are you sure you want to quit?" no longer appears.
+- The controller menu works with the mouse and touch screens: point at an item to highlight it, click or tap it to choose it, the same for Yes and No.
+- Updated to the latest Mario Party 1, 2 and 3 recompilations, with their widescreen and minigame fixes.
+
 ## build-061 ★ milestone (alpha-18)
 
 - Nintendo Switch Online N64 controllers now have the right buttons in all three games: B is B, the C buttons are the C buttons, Z is Z (the ZR button on the back is Z too), and the Capture button opens the menu. Before, C-left acted as B, B acted as C-right, and C-right opened the menu. If you change a controller's buttons in Settings afterwards, your change is kept.

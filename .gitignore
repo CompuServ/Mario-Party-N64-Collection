@@ -19,3 +19,5 @@
 saves*/
 # Reference PDFs and screenshots (Super Mario Wiki pages, game screenshots): kept locally, not committed.
 /docs/references/
+# Controller manuals (Nintendo's, 8BitDo's): kept locally, not committed.
+/docs/controllers/

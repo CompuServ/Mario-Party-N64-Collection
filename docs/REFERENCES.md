@@ -19,6 +19,8 @@ Upstream source for reading, not for building: each recomp builds the copy pinne
 | `rt64` | d9817c6 (2026-10-23) | the renderer, shared by the single host |
 | `splat` | 7548b97 (2026-10-10) | the decomps' splitter: overlay ROM/VRAM ranges from their yaml |
 | `n64loaderwv-12.2` | 44a59c8 | Ghidra N64 loader source |
+| `SDL` | 15facbae3 (2026-12-11, SDL 3 main) | controllers: the HIDAPI drivers (Switch/NSO protocol, player LEDs, rumble); the recomps build SDL 2.30.3 |
+| `SDL_GameControllerDB` | 7593c5f (2026-12-03) | community controller mappings |
 
 `third_party\tools\n64recomp-05-04-2025\RecompModTool.exe`: N64Recomp's mod tool (not used by the alpha).
 
@@ -38,3 +40,5 @@ ares saves its EEPROMs beside the ROMs (`roms\*.eeprom`): those are ares's, sepa
 Super Mario Wiki pages saved as PDF: Mario Party 1, 2, 3, the series, boards, and each game's minigame list (what
 each minigame does, its kind and coin rules). Also screenshots of Mario Party 2's rules screen, practice armed and not.
 Kept out of git (`.gitignore`): they hold the games' pictures.
+
+`docs\controllers` (not committed): the NSO Nintendo 64 controller's and 8BitDo 64 Bluetooth controller's manuals (PDF).
