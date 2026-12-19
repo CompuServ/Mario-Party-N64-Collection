@@ -4,6 +4,15 @@ Mario Party N64 Collection joins the recompilations of Mario Party 1, 2 and 3 in
 
 Every test version is a numbered build (build-001, build-002, and so on). A star (★) marks a milestone build. An alpha is a build that was released to testers; its alpha number is shown in brackets. Newest builds are first. This list covers what a player would notice. `BUILDS.md` has the technical detail for each build.
 
+## build-066
+
+- Boo in Mario Party 1 now works as in Mario Party 2 and every Mario Party since. Boo asks "Shall I steal Coins or Stars from a rival and give them to you?". Stealing coins costs 5 coins, stealing a star 50. A choice you can't use is greyed out. With fewer than 5 coins, Boo won't help.
+- "Steal from whom?" has a new Random choice above View Map. The cursor spins back and forth over the players, slowing down until it stops on one who has coins (or a star). Random is greyed out when only one player can be stolen from.
+- When Boo steals coins, the victim is warned and gets a few seconds to press A as fast as they can to pull Boo away. Computer players press too, faster the harder they are. How many coins Boo takes follows Mario Party 2: more later in the party, fewer the more A was pressed. Boo then says how it went, as in Mario Party 2.
+- The little Boo over the victim's coin panel now wiggles, with its sound, the whole time the victim is pressing A, instead of waiting still.
+- The start screen's "Online" option is now called "Online Play" in Mario Party 1 and 3, as in the controller menu.
+- Updated Mario Party 3 to v0.2.109.
+
 ## build-065
 
 - The Online Play question now reads "Would you like to enable Online Play? Any unsaved progress will be lost."
