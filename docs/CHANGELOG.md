@@ -4,6 +4,13 @@ Mario Party N64 Collection joins the recompilations of Mario Party 1, 2 and 3 in
 
 Every test version is a numbered build (build-001, build-002, and so on). A star (★) marks a milestone build. An alpha is a build that was released to testers; its alpha number is shown in brackets. Newest builds are first. This list covers what a player would notice. `BUILDS.md` has the technical detail for each build.
 
+## build-065
+
+- The Online Play question now reads "Would you like to enable Online Play? Any unsaved progress will be lost."
+- The controller menu's questions (Online Play, Restart, Quit Game) are laid out in two rows of equal length, and Yes and No sit centred in their highlight.
+- Mario Party 1's start screen shows the MP1/MP2/MP3 ROM status right under Start Game, with Online below it.
+- During an online match, Mushroom Village shows ONLINE in its lower left corner, in the game's own yellow-and-orange board-name letters, every time you're in the village.
+
 ## build-064
 
 - New "Online Play" in the controller menu, under Continue, to try the recompilations' new online play: after Yes, the game restarts at its start screen, where "Online" hosts a room or joins one by address or room code. Mario Party 1 and 3 have it; Mario Party 2 shows it greyed until its recompilation gets online play.

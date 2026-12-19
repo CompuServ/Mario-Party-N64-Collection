@@ -445,16 +445,56 @@ namespace collection_menu {
         }
     }
 
-    // The question asked before Restart and Quit Game (build-058), each a Yes/No, No highlighted first.
+    // The question asked before Online Play, Restart and Quit Game (build-058), each a Yes/No, No highlighted first.
+    // RULE (build-065): a question over 50 characters is shown as two rows of equal length (two_rows, below), so
+    // any new or changed wording, or a translation, is split there by itself; keep each question one plain sentence
+    // or two, no line breaks of its own.
     inline const char* confirm_text(int item) {
         if (item == Online) {
-            return "Would you like to play Online? The game will restart at its start screen. Any unsaved progress "
-                   "will be lost.";
+            return "Would you like to enable Online Play? Any unsaved progress will be lost.";
         }
         return item == Restart
                    ? "Would you like to Restart the game? You will return to the Mushroom Village and all unsaved "
                      "progress will be lost."
                    : "Would you like to Quit the game? Any unsaved progress will be lost.";
+    }
+
+    // Over 50 characters: the text with its space nearest the middle (by characters, UTF-8 continuation bytes not
+    // counted) made a line break, for two rows of equal length (shown with white-space: pre-line).
+    inline std::string two_rows(const std::string& text) {
+        auto chars = [](const std::string& s, size_t from, size_t to) {
+            size_t n = 0;
+            for (size_t i = from; i < to; i++) {
+                if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80) {
+                    n++;
+                }
+            }
+            return n;
+        };
+        size_t total = chars(text, 0, text.size());
+        if (total <= 50) {
+            return text;
+        }
+        size_t best = std::string::npos;
+        size_t best_gap = total;
+        for (size_t i = 0; i < text.size(); i++) {
+            if (text[i] != ' ') {
+                continue;
+            }
+            size_t left = chars(text, 0, i);
+            size_t right = total - left - 1;
+            size_t gap = left > right ? left - right : right - left;
+            if (gap < best_gap) {
+                best_gap = gap;
+                best = i;
+            }
+        }
+        if (best == std::string::npos) {
+            return text;
+        }
+        std::string rows = text;
+        rows[best] = '\n';
+        return rows;
     }
 
     // The collection's folder (the launcher's, one up from this game's): BUILD.txt's first line and artwork\logo.png.
@@ -732,7 +772,7 @@ namespace collection_menu {
 
             box = context.create_element<Element>(column);
             box->set_min_width(420.0f);
-            box->set_max_width(720.0f);
+            box->set_max_width(1400.0f);  // a question's two rows never wrap (build-065); the list sets its own width
             box->set_display(Display::Flex);
             box->set_flex_direction(FlexDirection::Column);
             box->set_align_items(AlignItems::Center);
@@ -763,7 +803,7 @@ namespace collection_menu {
             confirm->set_padding_top(8.0f);
             question = context.create_element<Label>(confirm, "", LabelStyle::Normal);
             question->set_text_align(TextAlign::Center);
-            question->set_white_space(WhiteSpace::Normal);
+            question->set_white_space(WhiteSpace::Pre);  // two_rows' line break, and no other
             Element* answers = context.create_element<Element>(confirm);
             answers->set_display(Display::Flex);
             answers->set_flex_direction(FlexDirection::Row);
@@ -773,6 +813,11 @@ namespace collection_menu {
                 Element* row = context.create_element<PointRow>(answers, HoverAnswer + i, ClickAnswer + i);
                 style_row(row);
                 row->set_min_width(140.0f);
+                // build-065: its text centred in the highlight (in the row of answers it sat low, past its bottom).
+                row->set_display(Display::Flex);
+                row->set_flex_direction(FlexDirection::Column);
+                row->set_align_items(AlignItems::Center);
+                row->set_justify_content(JustifyContent::Center);
                 answer_rows[i] = row;
                 answer_labels[i] = context.create_element<Label>(row, answer_names[i], LabelStyle::Large);
             }
@@ -798,7 +843,7 @@ namespace collection_menu {
             list->set_display(asking ? Display::None : Display::Flex);
             confirm->set_display(asking ? Display::Flex : Display::None);
             if (asking) {
-                question->set_text(confirm_text(confirming));
+                question->set_text(two_rows(confirm_text(confirming)));
                 for (int i = 0; i < 2; i++) {
                     paint_row(answer_rows[i], answer_labels[i], i == answer, false);
                 }

@@ -279,6 +279,30 @@ extern "C" void recomp_collection_cache_read(uint8_t* rdram, recomp_context* ctx
     ctx->r2 = data.empty() ? 0 : 1;
 }
 
+// ---- Online play's label in the village (build-065) ----------------------------------------------------------------
+// recomp_collection_online(): 1 while a match of upstream's online play is on (its session made and not ended), for
+// the "ONLINE" label patches/collection.c shows in Mushroom Village. COLLECTION_ONLINE_LABEL=1 shows it without a match
+// (testing the label alone).
+#ifndef __EMSCRIPTEN__
+#include "../recomp/mp1/lib/mario-party-engine/src/netplay/netplay.h"
+#include "../recomp/mp1/lib/mario-party-engine/src/netplay/engine_native.h"
+#endif
+
+extern "C" void recomp_collection_online(uint8_t* rdram, recomp_context* ctx) {
+    static const bool forced = [] {
+        const char* v = std::getenv("COLLECTION_ONLINE_LABEL");
+        return v != nullptr && strcmp(v, "1") == 0;
+    }();
+    bool on = forced;
+#ifndef __EMSCRIPTEN__
+    if (!on) {
+        netplay::Session* session = mp_netplay::session();
+        on = session != nullptr && session->error().empty();
+    }
+#endif
+    ctx->r2 = on ? 1 : 0;
+}
+
 // ---- Mario Party 2's records, for Mario Party 1's Records page --------------------------------------------------------
 // recomp_collection_mp2_records(out): read from Mario Party 2's own save each time (<data folder>/MarioParty2Recompiled/
 // saves/marioparty2.n64.us.1.0.bin, its 4 Kbit EEPROM, big-endian: "HUDSON" at 0, its save block from 8 with version 5 at
