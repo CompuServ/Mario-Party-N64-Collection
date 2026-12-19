@@ -15,3 +15,4 @@
 52  # players kept across games and launches; 8BitDo 64; reconnects to its slot
 57  # controller menu (Star/Back/Escape): Continue, Restart, Assign Controllers, Settings, Quit Game
 61  # NSO N64 buttons in all three games; Reassign like Change Grip/Order; player 1 rumble; upstream merged
+63  # upstream merged (MP1 v0.2.99, MP2 v0.2.92, MP3 v0.2.108); Reassign switches pads off, mouse and touch menu, window close asks at once
