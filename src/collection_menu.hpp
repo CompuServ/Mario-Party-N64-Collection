@@ -5,6 +5,8 @@
 // a game is running and no other menu is open; the same buttons, or B, close it. Items, Continue first:
 //
 //   Continue            back to the game.
+//   Online Play         (build-064) upstream's online play: the game started again at its start screen, with its
+//                       Online option (greyed where the game has none: MP2).
 //   Restart             straight back to Mario Party 1's Mushroom Village (MP1: itself started again; MP2/MP3: the
 //                       handoff's quit, as their own ways back), nothing added or saved. Each game gives its own
 //                       (`restart`); where it has none (MP2/MP3 not started by the collection) the item is greyed.
@@ -74,6 +76,7 @@
 #include "collection_controllers.hpp"
 #include "collection_crash.hpp"
 #include "collection_platform.hpp"
+#include "collection_window.hpp"
 
 namespace recompui {
     extern ContextId assign_players_modal_context;
@@ -86,10 +89,52 @@ namespace collection_menu {
     inline std::function<bool()>& restart() { static std::function<bool()> f; return f; }
     inline std::function<bool()>& can_restart() { static std::function<bool()> f; return f; }
     inline std::function<void()>& before_quit() { static std::function<void()> f; return f; }
+    // online: whether this game has upstream's online play (MP1, MP3; MP2 has none yet): Online Play greyed if not.
+    inline std::function<bool()>& online() { static std::function<bool()> f; return f; }
 
-    enum Item { Continue, Restart, Assign, Settings, Quit, item_count };
-    inline const char* const item_names[item_count] = {"Continue", "Restart", "Assign Controllers", "Settings",
-                                                        "Quit Game"};
+    enum Item { Continue, Online, Restart, Assign, Settings, Quit, item_count };
+    inline const char* const item_names[item_count] = {"Continue", "Online Play", "Restart", "Assign Controllers",
+                                                        "Settings", "Quit Game"};
+
+    // Upstream's online play (build-064). Its Online page (lib/mario-party-engine's src/netplay/menu.h) is a page of
+    // the game's start screen, shown only with MPNET_ONLINE=1 (upstream's switch while it is tested), and a match
+    // starts the game itself, so it can't open over a game that is running: Online Play starts this game again at its
+    // start screen (no --boot), where Online is the option under Start Game. MPNET_ONLINE is set as the program starts,
+    // so every start screen of MP1 and MP3 has Online (one the player set to something else is left as it is).
+    inline const bool online_switched_on = [] {
+        if (std::getenv("MPNET_ONLINE") == nullptr) {
+#ifdef _WIN32
+            _putenv_s("MPNET_ONLINE", "1");
+#else
+            setenv("MPNET_ONLINE", "1", 0);
+#endif
+        }
+        return true;
+    }();
+
+    // This game started again at its start screen (it inherits MPNET_ONLINE); true if it is on its way out.
+    inline bool start_online() {
+        std::filesystem::path exe = collection_platform::own_exe();
+        if (exe.empty()) {
+            return false;
+        }
+        if (before_quit()) {
+            before_quit()();
+        }
+        collection_controllers::save_for_handover();
+        collection_window::before_handover();
+        // In the folder this one works in when assets/ is there (a development build runs from its repo's root).
+        std::error_code ec;
+        std::filesystem::path here = std::filesystem::current_path(ec);
+        if (ec || !std::filesystem::is_directory(here / "assets", ec)) {
+            here.clear();
+        }
+        if (!collection_platform::start_exe(exe, false, here)) {
+            return false;
+        }
+        ultramodern::quit();
+        return true;
+    }
 
     // What the filter records for the thread.
     enum Command { None, Toggle, Up, Down, Left, Right, Pick, Close, CloseAssign, AskQuit };
@@ -402,6 +447,10 @@ namespace collection_menu {
 
     // The question asked before Restart and Quit Game (build-058), each a Yes/No, No highlighted first.
     inline const char* confirm_text(int item) {
+        if (item == Online) {
+            return "Would you like to play Online? The game will restart at its start screen. Any unsaved progress "
+                   "will be lost.";
+        }
         return item == Restart
                    ? "Would you like to Restart the game? You will return to the Mushroom Village and all unsaved "
                      "progress will be lost."
@@ -627,6 +676,7 @@ namespace collection_menu {
         int answer = 1;       // 0 Yes, 1 No
         bool from_close = false;  // the question came from closing the window: No goes straight back to the game
         bool restart_available = true;
+        bool online_available = false;
 
         static void style_row(recompui::Element* row) {
             using namespace recompui;
@@ -754,7 +804,8 @@ namespace collection_menu {
                 }
             } else {
                 for (int i = 0; i < item_count; i++) {
-                    paint_row(rows[i], labels[i], i == selected, i == Restart && !restart_available);
+                    paint_row(rows[i], labels[i], i == selected,
+                              (i == Restart && !restart_available) || (i == Online && !online_available));
                 }
             }
         }
@@ -800,6 +851,7 @@ namespace collection_menu {
         // for the logo's fade before the question).
         void show(int item, int asking = -1) {
             restart_available = restart() && (!can_restart() || can_restart()());
+            online_available = online() && online()();
             held_pick = 0;
             held_close = 0;
             confirming = asking;
@@ -1020,6 +1072,11 @@ namespace collection_menu {
                             if (!restart()()) {
                                 menu.show(Restart);
                             }
+                        } else if (menu.confirming == Online) {
+                            menu.hide();
+                            if (!start_online()) {
+                                menu.show(Online);
+                            }
                         } else {
                             menu.hide();
                             if (before_quit()) {
@@ -1048,6 +1105,11 @@ namespace collection_menu {
                     switch (menu.selected) {
                     case Continue:
                         menu.hide();
+                        break;
+                    case Online:
+                        if (menu.online_available) {
+                            menu.ask(Online);
+                        }
                         break;
                     case Restart:
                         if (menu.restart_available) {

@@ -4,6 +4,12 @@ Mario Party N64 Collection joins the recompilations of Mario Party 1, 2 and 3 in
 
 Every test version is a numbered build (build-001, build-002, and so on). A star (★) marks a milestone build. An alpha is a build that was released to testers; its alpha number is shown in brackets. Newest builds are first. This list covers what a player would notice. `BUILDS.md` has the technical detail for each build.
 
+## build-064
+
+- New "Online Play" in the controller menu, under Continue, to try the recompilations' new online play: after Yes, the game restarts at its start screen, where "Online" hosts a room or joins one by address or room code. Mario Party 1 and 3 have it; Mario Party 2 shows it greyed until its recompilation gets online play.
+- Mario Party 2's board select keeps Mini-Game Land and the Option Laboratory painted out, now also when the game draws more than usual before it.
+- Updated Mario Party 1 to v0.2.100.
+
 ## build-063 ★ milestone (alpha-19)
 
 - Updated to the latest Mario Party 1, 2 and 3 recompilations (Mario Party 1 v0.2.99, Mario Party 2 v0.2.92, Mario Party 3 v0.2.108). New from them: a Message Box Text setting, high-detail character models in Mario Party 1, and many more minigames, boards and Story Mode scenes drawn to the sides of a widescreen window, plus smoother pacing at 120 Hz and above.

@@ -116,10 +116,11 @@ namespace collection_platform {
         return path;
     }
 
-    inline bool start_exe(const fs::path& exe, bool boot = true) {
+    // in: the folder it starts in (empty: the program's own).
+    inline bool start_exe(const fs::path& exe, bool boot = true, const fs::path& in = {}) {
 #ifdef _WIN32
         std::wstring command = L"\"" + exe.wstring() + L"\"" + (boot ? L" --boot" : L"");
-        std::wstring folder = exe.parent_path().wstring();
+        std::wstring folder = (in.empty() ? exe.parent_path() : in).wstring();
         STARTUPINFOW startup{};
         startup.cb = sizeof(startup);
         PROCESS_INFORMATION process{};
@@ -133,7 +134,7 @@ namespace collection_platform {
         return true;
 #else
         std::string program = exe.string();
-        std::string folder = exe.parent_path().string();
+        std::string folder = (in.empty() ? exe.parent_path() : in).string();
         if (access(program.c_str(), X_OK) != 0) {
             fprintf(stderr, "collection: %s isn't there or can't be run\n", program.c_str());
             return false;

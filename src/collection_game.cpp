@@ -356,6 +356,8 @@ static const bool menu_hooks_set = [] {
     };
     collection_menu::can_restart() = [] { return collection_game::started_by_collection(); };
     collection_menu::before_quit() = [] { settings_to_master(); };
+    // Upstream's online play: Mario Party 3 has it, Mario Party 2 not yet (build-064).
+    collection_menu::online() = [] { return this_game() == "mp3"; };
     return true;
 }();
 

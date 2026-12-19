@@ -140,7 +140,9 @@ static bool restart_to_village() {
     return true;
 }
 
-static const bool menu_hooks_set = (collection_menu::restart() = restart_to_village, true);
+static const bool menu_hooks_set = (collection_menu::restart() = restart_to_village,
+                                     collection_menu::online() = [] { return true; },  // upstream's online play
+                                     true);
 
 extern "C" void recomp_collection_launch(uint8_t* rdram, recomp_context* ctx) {
     int32_t game = (int32_t)ctx->r4;
