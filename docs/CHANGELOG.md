@@ -4,6 +4,15 @@ Mario Party N64 Collection joins the recompilations of Mario Party 1, 2 and 3 in
 
 Every test version is a numbered build (build-001, build-002, and so on). A star (★) marks a milestone build. An alpha is a build that was released to testers; its alpha number is shown in brackets. Newest builds are first. This list covers what a player would notice. `BUILDS.md` has the technical detail for each build.
 
+## build-067
+
+- Boo's coin stealing in Mario Party 1 now follows Mario Party Jamboree. The victim gets 5 seconds to press A. Pressing nothing loses 23 coins. One press loses 15 to 19. The more you press, the fewer you lose, down to 5 to 14 coins at 40 presses or more. Computer players count as one press.
+- The little Boo over the victim's coins plays its sound more often while they press.
+- At a fork, the space picture after "N to the [star] -" is no longer upside down.
+- The Mario Party 1 debug menu has three new options at the bottom: Visit Boo, Visit Bowser and Visit Toad. Each sends the player whose turn it is to that event, then ends their turn. Visit Toad puts them on the star, buys it (giving them the coins if they're short), and the star moves on as usual. They count as having landed on a blue space, and their next turn starts where they were.
+- Controller rumble is sent far less often, which should stop wireless controllers from disconnecting when all four rumble at once. This applies in all three games.
+- Updated Mario Party 3's release notes from upstream (no change in the game).
+
 ## build-066
 
 - Boo in Mario Party 1 now works as in Mario Party 2 and every Mario Party since. Boo asks "Shall I steal Coins or Stars from a rival and give them to you?". Stealing coins costs 5 coins, stealing a star 50. A choice you can't use is greyed out. With fewer than 5 coins, Boo won't help.

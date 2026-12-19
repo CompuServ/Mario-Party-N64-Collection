@@ -35,6 +35,7 @@ around it:
 
 | Build | Date | Game | Upstream (commits, last) | Pins after | Hooks met | Conflicts and how | Since |
 |---|---|---|---|---|---|---|---|
+| 067 | 2026-12-19 | MP3 | 2, 80d1c33 merge (release notes) | unchanged | none (21 hooks checked) | none | release notes and `tools/release.sh` only |
 | 066 | 2026-12-18 | MP3 | 4, 65942eb merge (release v0.2.109) | unchanged | none (21 hooks checked) | none | a background tile in a bank read from the bank's bytes, roulette steps |
 | 064 | 2026-12-18 | MP1 | 2, c756309 merge (release v0.2.100) | unchanged | none (71 hooks checked) | none | version only |
 | 063 | 2026-12-18 | MP1 | 164, 8a53ec9 merge (release v0.2.99) + 77698ee (pins) | browser v0.335.0, engine c2e9ffe | `DataRead` 0x800145B0 (Character Models), `LoadFormFile` 0x80017528 (widescreen); natives 0x8F00004C-0x8F000090 | `us.toml`: the collection's two hooks there folded into upstream's (cache IDs served first, then upstream's model swap; upstream's form note, then the collection's ready-up note); `syms.ld`: the collection's 8 natives moved to 0x8F000094-0x8F0000B0; `CMakeLists.txt` source list, `config.cpp` comment, `main.cpp` header and includes (both); the launcher menu: the collection's, with upstream's Online option (netplay) under its start option. The merge commit kept the old submodule pins (`git add -u`), set to upstream's in 77698ee | Online play (netplay), Message Box Text option, Character Models, Deep Sea Divers / Buried Treasure / Desert Dash / Tipsy Tourney widescreen, board camera in quarter pixels |

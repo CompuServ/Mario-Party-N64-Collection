@@ -25,9 +25,9 @@ player 1 human (Space at the dice block and the start banner; Enter on a minigam
 
 Without the variable nothing changes (`recomp_collection_test_board`, MP2 0x8F000058, returns -1).
 
-## MP1's Boo: the test switch (build-066)
+## MP1's board events from the debug menu (build-067)
 
-Run MP1 with `COLLECTION_TEST_BOO=1`, start a party and hold L+R through a player's start banner. At the dice block the debug menu opens, and Add 20 Coins to P1 also sends that player to Boo (`2` sends them to Bowser instead, for comparison). Arm it on a computer's banner to test a human victim's A presses. After the event, the restarted turn crashes in `func_80064D38`. Bowser does the same, so the trigger causes it, not Boo: start a new party for the next test. Back up and restore MP1's saves around it.
+Hold L+R through a player's start banner; the debug menu opens at their dice block. Visit Boo, Visit Bowser and Visit Toad send that player (whose turn it is, computer or human) to the event, and their turn ends after it; the next player goes on with no crash. Arm it on a computer's banner to test a human victim's A presses at Boo. Back up and restore MP1's saves around it.
 
 ## Milestone builds: full scripted tests
 

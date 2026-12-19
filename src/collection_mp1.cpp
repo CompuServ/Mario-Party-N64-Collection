@@ -280,17 +280,6 @@ extern "C" void recomp_collection_cache_read(uint8_t* rdram, recomp_context* ctx
 }
 
 // ---- Online play's label in the village (build-065) ----------------------------------------------------------------
-// recomp_collection_test_boo(): COLLECTION_TEST_BOO's number (0 without it), for testing Boo (patches/collection.c): with
-// 1 the board's debug menu's Add 20 Coins to P1 also sends the current player to Boo, with 2 to Bowser (overlay 0x45,
-// the same way, to compare). Never set by the collection.
-extern "C" void recomp_collection_test_boo(uint8_t* rdram, recomp_context* ctx) {
-    static const int on = [] {
-        const char* v = std::getenv("COLLECTION_TEST_BOO");
-        return (v != nullptr) ? std::atoi(v) : 0;
-    }();
-    ctx->r2 = on;
-}
-
 // recomp_collection_online(): 1 while a match of upstream's online play is on (its session made and not ended), for
 // the "ONLINE" label patches/collection.c shows in Mushroom Village. COLLECTION_ONLINE_LABEL=1 shows it without a match
 // (testing the label alone).
